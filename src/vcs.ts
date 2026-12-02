@@ -125,7 +125,8 @@ export interface VcsState {
   defaultSaveMode?: 'pr' | 'direct' | undefined;
   /** Whether the user can push to the target repository; `null` while probing. The same
    *  fact as `branch.upstreamPushable`, but present when `branch` is `null`; prefer this
-   *  one when both are set. */
+   *  one when both are set. On a `git` target it is whether the server takes this
+   *  browser's commits: `false` exactly when `saveUnavailable` holds a sentence. */
   canPushUpstream?: boolean | null | undefined;
   /** True when the load has no manifest, so contributions are unavailable. The
    *  authoritative "no manifest" signal: `target` is `null` exactly when this is true. */

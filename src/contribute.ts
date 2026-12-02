@@ -99,9 +99,13 @@ export interface ContributeOptions {
   /** The commit message / PR title. */
   commitMessage: string;
   /** `'pr'` (default) opens a PR; `'direct'` commits to the branch and needs
-   *  the first-party `contribute:direct` capability. */
+   *  the first-party `contribute:direct` capability. On a `git` target
+   *  (`VcsTarget.provider`, GIT_SERVE_SPEC §8a) there is no PR: `'pr'` commits to
+   *  the new branch `branchName` names, and `'direct'` to the mounted branch. */
   mode?: ContributeMode;
-  /** Override the generated branch name (PR mode). */
+  /** Override the generated branch name (PR mode). On a `git` target it is
+   *  required in PR mode: there is no generated name, and the host refuses an
+   *  empty one with `invalid`. */
   branchName?: string;
   /** CONTRIBUTE_TRANSCRIPT_SPEC §4 R-CT-5: the "Commit session transcript"
    *  checkbox's sole effect — a boolean request HINT, never bytes/path/render
@@ -110,7 +114,8 @@ export interface ContributeOptions {
   transcriptRequested?: boolean;
   /** CONTRIBUTE_SPEC §8.8: update a caller-supplied branch that already exists.
    *  Offer it only after a `use-different-name` error on a name the user typed;
-   *  the host's lineage gate (CT-4) still decides whether the update is allowed. */
+   *  the host's lineage gate (CT-4) still decides whether the update is allowed.
+   *  GitHub targets only: the host refuses it on a `git` target with `invalid`. */
   forceUpdateBranch?: boolean;
   /** `git` targets only, with `mode: 'direct'`: refresh the copy to the mounted
    *  branch's head on the server, then commit to it. Offer it only after a
