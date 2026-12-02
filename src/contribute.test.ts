@@ -55,8 +55,22 @@ describe('contribute() — recovery inputs (R3-984)', () => {
     expect(calls[calls.length - 1]).toEqual(['protocol-contribute', 'run', [opts]]);
   });
 
+  it('passes refreshFirst through to the run params (GIT_SERVE_SPEC §8a)', () => {
+    protocolStreamMock.mockReturnValue((function* () {})());
+    const opts: ContributeOptions = { commitMessage: 'Edit notes', mode: 'direct', refreshFirst: true };
+    contribute(opts);
+    const calls = protocolStreamMock.mock.calls;
+    expect(calls[calls.length - 1]).toEqual(['protocol-contribute', 'run', [opts]]);
+  });
+
   it('types the error variant with the recovery and its open-pr context', () => {
-    const recoveries: RecoveryAction[] = ['retry', 'use-different-name', 'open-pr', 'switch-to-pr'];
+    const recoveries: RecoveryAction[] = [
+      'retry',
+      'use-different-name',
+      'open-pr',
+      'switch-to-pr',
+      'refresh-and-retry',
+    ];
     const events: ContributionEvent[] = recoveries.map((recovery) => ({
       stage: 'error',
       message: 'failed',

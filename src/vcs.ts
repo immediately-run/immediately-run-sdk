@@ -67,6 +67,11 @@ export interface VcsTarget {
   commitSha: string | null;
   /** The repository's live default branch; `null` while the host does not know it. */
   defaultBranch: string | null;
+  /** Where the copy was loaded from. `git` is a repository served by
+   *  `immediately-run git-serve` (GIT_SERVE_SPEC §8a): a save commits to a branch on
+   *  that server, and there is no fork, pull request or transcript. Absent means
+   *  `github` (an older host that does not say). */
+  provider?: 'github' | 'git' | undefined;
 }
 
 /** One pull request open from the current branch (host `BranchPR`). */
@@ -132,6 +137,12 @@ export interface VcsState {
   /** Repo-relative paths walked but left out of the changeset: today only the
    *  `.immediately.run/` platform sidecar files, never the user's own work. */
   excludedPhantoms?: string[] | undefined;
+  /** Why a save would be refused before it starts, as the host's sentence to show
+   *  beside the disabled save control; `null` when saving is available; absent from
+   *  an older host. On a `git` target it names the gate that refuses (the
+   *  connection's scope or the server's `--allow-commit`) and how to open it
+   *  (GIT_SERVE_SPEC §8a). */
+  saveUnavailable?: string | null | undefined;
   /** The manifest is truncated: saving is locked out (CONTRIBUTE_SPEC §7). */
   manifestTruncated?: boolean | undefined;
 }
@@ -195,6 +206,10 @@ const isDiffWarningArray = (v: unknown): v is VcsDiffWarning[] =>
  *  because a miss silently drops the whole target fact). */
 export const REF_KINDS = new Set(['branch', 'tag', 'commit']);
 
+/** The provider values the parser keeps on a target (exported for the same reason as
+ *  {@link REF_KINDS}). An unknown provider is dropped; the rest of the target lands. */
+export const TARGET_PROVIDERS = new Set(['github', 'git']);
+
 const parseTarget = (v: unknown): VcsTarget | null | undefined => {
   if (v === null) return null;
   if (!v || typeof v !== 'object') return undefined;
@@ -217,6 +232,9 @@ const parseTarget = (v: unknown): VcsTarget | null | undefined => {
     refKind: t.refKind as VcsTarget['refKind'],
     commitSha: t.commitSha,
     defaultBranch: t.defaultBranch,
+    ...(typeof t.provider === 'string' && TARGET_PROVIDERS.has(t.provider)
+      ? { provider: t.provider as NonNullable<VcsTarget['provider']> }
+      : {}),
   };
 };
 
@@ -245,6 +263,8 @@ const parseVcsFacts = (msg: Record<string, unknown>): Partial<VcsState> => {
     out.diffWarnings = msg.diffWarnings.map(({ kind, path, message }) => ({ kind, path, message }));
   if (isStringArray(msg.excludedPhantoms)) out.excludedPhantoms = msg.excludedPhantoms;
   if (typeof msg.manifestTruncated === 'boolean') out.manifestTruncated = msg.manifestTruncated;
+  if (msg.saveUnavailable === null || typeof msg.saveUnavailable === 'string')
+    out.saveUnavailable = msg.saveUnavailable;
   return out;
 };
 
@@ -277,6 +297,7 @@ const channel = createPushChannel<VcsState>({
         diffWarnings: msg.diffWarnings,
         excludedPhantoms: msg.excludedPhantoms,
         manifestTruncated: msg.manifestTruncated,
+        saveUnavailable: msg.saveUnavailable,
       }),
     };
   },

@@ -23,7 +23,7 @@ export const types = {
   },
   RecoveryAction: {
     description: 'The recovery a recoverable save error offers (CONTRIBUTE_SPEC §12).',
-    schema: { type: 'string', enum: ['retry', 'use-different-name', 'open-pr', 'switch-to-pr'] },
+    schema: { type: 'string', enum: ['retry', 'use-different-name', 'open-pr', 'switch-to-pr', 'refresh-and-retry'] },
   },
   OpenPRResumeContext: {
     description: 'Identifiers for the open-pr resume (CT-6): the pushed branch whose PR is missing.',
@@ -164,6 +164,11 @@ export const methods = [
           type: 'boolean',
           description:
             'CONTRIBUTE_SPEC §8.8: update an existing caller-supplied branch; the host lineage gate still decides.',
+        },
+        refreshFirst: {
+          type: 'boolean',
+          description:
+            'GIT_SERVE_SPEC §8a: git targets only, with mode direct — refresh to the branch head, then commit; refused elsewhere.',
         },
         resume: obj({ kind: konst('open-pr'), context: ref('OpenPRResumeContext') }),
       },
