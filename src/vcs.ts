@@ -142,7 +142,9 @@ export interface VcsState {
    *  beside the disabled save control; `null` when saving is available; absent from
    *  an older host. On a `git` target it names the gate that refuses (the
    *  connection's scope or the server's `--allow-commit`) and how to open it
-   *  (GIT_SERVE_SPEC §8a). */
+   *  (GIT_SERVE_SPEC §8a). On a `git` target it is also absent while the host is
+   *  still asking those gates, which `canPushUpstream: null` says: wait for the
+   *  answer before offering the save. */
   saveUnavailable?: string | null | undefined;
   /** The manifest is truncated: saving is locked out (CONTRIBUTE_SPEC §7). */
   manifestTruncated?: boolean | undefined;
