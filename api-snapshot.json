@@ -416,7 +416,7 @@
     "PROTOCOL_VCS": "const(\"protocol-vcs\")",
     "ProtocolAnalyticsEmitParams": "interface(name, props?)",
     "ProtocolAnalyticsRouteParams": "interface(path)",
-    "ProtocolContributeRunParams": "interface(branchName?, commitMessage, forceUpdateBranch?, mode?, resume?, transcriptRequested?)",
+    "ProtocolContributeRunParams": "interface(branchName?, commitMessage, forceUpdateBranch?, mode?, refreshFirst?, resume?, transcriptRequested?)",
     "ProtocolDndStartDragParams": "interface(bytes?, kind, mountId, name, relPath)",
     "ProtocolFeedFetchParams": "interface(instanceId, params)",
     "ProtocolFetchFetchParams": "interface(body, headers, method, responseType?, url)",
