@@ -1,6 +1,6 @@
 # @immediately-run/sdk
 
-> Runtime SDK for code executing inside an immediately.run sandbox. (v0.98.0)
+> Runtime SDK for code executing inside an immediately.run sandbox. (v0.99.0)
 
 Runtime SDK imported by code running inside an immediately.run sandboxed iframe. Every export below is importable from the package root `@immediately-run/sdk` or from its per-module subpath shown in the heading (e.g. `@immediately-run/sdk/auth`). `react`/`react-dom` (v19+) are peer dependencies the host provides. All platform interaction goes through this SDK.
 
@@ -942,6 +942,7 @@ Import: `@immediately-run/sdk/vcs`
 - `refreshDiff` (function) — Ask the host to recompute the working-tree diff and push a fresh VcsState.
 - `refreshPRs` (function) — Ask the host to re-poll the open PRs and push a fresh VcsState.
 - `resetWorkingTree` (function) — Ask the host to DISCARD the working tree (COW writable wipe + journal clear) — irreversible.
+- `TARGET_PROVIDERS` (const) — The provider values the parser keeps on a target (exported for the same reason as REF_KINDS).
 - `useVcsState` (function) — React hook: the current source-control state, re-rendering on every change.
 - `VcsActionError` (interface) — An error from a `vcs` action, carrying a machine-readable `.code`.
 - `VcsAgentSession` (interface) — The gate facts the host projects about an active agent session on the target repo (CONTRIBUTE_TRANSCRIPT_SPEC §3/§4, R3-632/R3-659): enough for a contribute app to render the "Commit session transcript" checkbox — never transcript bytes, a title, or message content.
@@ -997,7 +998,7 @@ Every request-kind wrapper above also exposes `.try(...)` → `Promise<{ ok: tru
 
 | function | catalog name | capability | kind | params | yields → returns |
 |---|---|---|---|---|---|
-| `contribute` | `contribute:run` | `contribute:any` | stream | commitMessage, mode, branchName, transcriptRequested, forceUpdateBranch, resume | `ContributionEvent → ContributionResult` |
+| `contribute` | `contribute:run` | `contribute:any` | stream | commitMessage, mode, branchName, transcriptRequested, forceUpdateBranch, refreshFirst, resume | `ContributionEvent → ContributionResult` |
 | `chat` | `llm:chat` | `llm:chat` | stream | messages, tools, responseFormat, maxTokens, modelHint | `ChatDelta → ChatResult` |
 
 ---
