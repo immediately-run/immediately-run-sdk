@@ -15,7 +15,8 @@ export type RecoveryAction =
   | 'retry'
   | 'use-different-name'
   | 'open-pr'
-  | 'switch-to-pr';
+  | 'switch-to-pr'
+  | 'refresh-and-retry';
 
 /** Identifiers for the open-pr resume (CT-6): the pushed branch whose PR is missing. */
 export interface OpenPRResumeContext {
@@ -102,7 +103,7 @@ export type ContributeError =
  * Capability: `contribute:any`. Catalog name: `contribute:run`.
  * @throws `StreamError & { code: ContributeError }` if the host rejects the stream.
  */
-export function contribute(req: { commitMessage: string; mode?: ContributeMode; branchName?: string; transcriptRequested?: boolean; forceUpdateBranch?: boolean; resume?: { kind: 'open-pr'; context: OpenPRResumeContext } }): AsyncGenerator<ContributionEvent, ContributionResult, void> {
+export function contribute(req: { commitMessage: string; mode?: ContributeMode; branchName?: string; transcriptRequested?: boolean; forceUpdateBranch?: boolean; refreshFirst?: boolean; resume?: { kind: 'open-pr'; context: OpenPRResumeContext } }): AsyncGenerator<ContributionEvent, ContributionResult, void> {
   return invokeStream<ContributionEvent, ContributionResult>("contribute:run", req);
 }
 

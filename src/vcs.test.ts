@@ -33,7 +33,7 @@ jest.mock('./hostTransport', () => ({
   },
 }));
 
-import { REF_KINDS, type VcsState } from './vcs';
+import { REF_KINDS, TARGET_PROVIDERS, type VcsState } from './vcs';
 
 type VcsMod = typeof import('./vcs');
 let mod: VcsMod;
@@ -187,6 +187,33 @@ describe('vcs read channel — the save-form facts (R3-964/986/987)', () => {
     expect(got!.target).toEqual({ ...facts.target, refKind: kind });
   });
 
+  it.each([...TARGET_PROVIDERS])('keeps a target for every provider the host names (%s)', (provider) => {
+    // GIT_SERVE_SPEC §8a: the panel reads `provider` to render a git target; a
+    // member the parser dropped would show a git copy as a GitHub one.
+    let got: VcsState | undefined;
+    mod.onVcsStateChange((s) => (got = s));
+    push({ ...sample, ...facts, target: { ...facts.target, provider } });
+    expect(got!.target).toEqual({ ...facts.target, provider });
+  });
+
+  it('drops an unknown provider and keeps the rest of the target', () => {
+    let got: VcsState | undefined;
+    mod.onVcsStateChange((s) => (got = s));
+    push({ ...sample, ...facts, target: { ...facts.target, provider: 'gitlab' } });
+    expect(got!.target).toEqual(facts.target);
+    expect(got!.target).not.toHaveProperty('provider');
+  });
+
+  it.each([
+    ['a sentence', 'Commits are off on this server.'],
+    ['null (saving is available)', null],
+  ])('keeps saveUnavailable as %s', (_label, value) => {
+    let got: VcsState | undefined;
+    mod.onVcsStateChange((s) => (got = s));
+    push({ ...sample, saveUnavailable: value });
+    expect(got!.saveUnavailable).toBe(value);
+  });
+
   it('keeps null where the host says "known: none" or "not known yet"', () => {
     let got: VcsState | undefined;
     mod.onVcsStateChange((s) => (got = s));
@@ -222,6 +249,7 @@ describe('vcs read channel — the save-form facts (R3-964/986/987)', () => {
       'diffWarnings',
       'excludedPhantoms',
       'manifestTruncated',
+      'saveUnavailable',
     ]) {
       expect(got).not.toHaveProperty(k);
     }
@@ -240,6 +268,7 @@ describe('vcs read channel — the save-form facts (R3-964/986/987)', () => {
     ['a diffWarning without a path', { diffWarnings: [{ kind: 'large-file', message: 'm' }] }, 'diffWarnings'],
     ['excludedPhantoms not an array', { excludedPhantoms: 'a.json' }, 'excludedPhantoms'],
     ['manifestTruncated as "true"', { manifestTruncated: 'true' }, 'manifestTruncated'],
+    ['saveUnavailable as a number', { saveUnavailable: 403 }, 'saveUnavailable'],
   ])('drops %s, and the snapshot still lands', (_label, bad, key) => {
     let got: VcsState | undefined;
     mod.onVcsStateChange((s) => (got = s));

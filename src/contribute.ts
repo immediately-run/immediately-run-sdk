@@ -24,8 +24,13 @@ export type ContributeMode = 'pr' | 'direct';
  *  - `open-pr` — the branch was pushed but opening the PR failed; resume with the
  *    event's `openPR` context (CT-6), never re-push.
  *  - `switch-to-pr` — a direct commit was rejected as a non-fast-forward; offer a
- *    new branch + PR instead (CT-3). */
-export type RecoveryAction = 'retry' | 'use-different-name' | 'open-pr' | 'switch-to-pr';
+ *    new branch + PR instead (CT-3). On a `git` target (no pull requests) it
+ *    offers a commit to a new branch.
+ *  - `refresh-and-retry` — `git` targets only: the mounted branch moved on the
+ *    server. Offer to refresh to its head and commit again, with
+ *    {@link ContributeOptions.refreshFirst}; only the user starts it
+ *    (GIT_SERVE_SPEC §8a). */
+export type RecoveryAction = 'retry' | 'use-different-name' | 'open-pr' | 'switch-to-pr' | 'refresh-and-retry';
 
 /** Identifiers for the `open-pr` resume: the branch already exists on the push
  *  repo (the upstream or the user's fork) and only the PR is missing. `head` is
@@ -55,7 +60,14 @@ export type ContributionEvent =
   | { stage: 'create-pr' }
   | { stage: 'pr-updated'; prNumber: number; prUrl: string; commitSha: string }
   | { stage: 'commit-pushed'; ref: string; commitSha: string }
-  | { stage: 'switch-branch'; provider: 'github'; pushOwner: string; repository: string; branchName: string }
+  | {
+      stage: 'switch-branch';
+      /** `git` when the save made a new branch on a git-serve server (GIT_SERVE_SPEC §8a). */
+      provider: 'github' | 'git';
+      pushOwner: string;
+      repository: string;
+      branchName: string;
+    }
   | { stage: 'done'; prUrl?: string; prNumber?: number; commitSha: string }
   | { stage: 'warning'; message: string; details?: unknown }
   | {
@@ -75,6 +87,9 @@ export interface ContributionResult {
   commitSha: string;
   treeSha: string;
   branchName: string;
+  /** On a `git` target every save is `direct-commit`: to the mounted branch, or to
+   *  the new branch `branchName` names (a `switch-branch` event precedes `done`
+   *  then). There is no pull request (GIT_SERVE_SPEC §8a). */
   mode: 'direct-commit' | 'new-branch-pr' | 'extend-existing';
 }
 
@@ -84,9 +99,13 @@ export interface ContributeOptions {
   /** The commit message / PR title. */
   commitMessage: string;
   /** `'pr'` (default) opens a PR; `'direct'` commits to the branch and needs
-   *  the first-party `contribute:direct` capability. */
+   *  the first-party `contribute:direct` capability. On a `git` target
+   *  (`VcsTarget.provider`, GIT_SERVE_SPEC §8a) there is no PR: `'pr'` commits to
+   *  the new branch `branchName` names, and `'direct'` to the mounted branch. */
   mode?: ContributeMode;
-  /** Override the generated branch name (PR mode). */
+  /** Override the generated branch name (PR mode). On a `git` target it is
+   *  required in PR mode: there is no generated name, and the host refuses an
+   *  empty one with `invalid`. */
   branchName?: string;
   /** CONTRIBUTE_TRANSCRIPT_SPEC §4 R-CT-5: the "Commit session transcript"
    *  checkbox's sole effect — a boolean request HINT, never bytes/path/render
@@ -95,8 +114,14 @@ export interface ContributeOptions {
   transcriptRequested?: boolean;
   /** CONTRIBUTE_SPEC §8.8: update a caller-supplied branch that already exists.
    *  Offer it only after a `use-different-name` error on a name the user typed;
-   *  the host's lineage gate (CT-4) still decides whether the update is allowed. */
+   *  the host's lineage gate (CT-4) still decides whether the update is allowed.
+   *  GitHub targets only: the host refuses it on a `git` target with `invalid`. */
   forceUpdateBranch?: boolean;
+  /** `git` targets only, with `mode: 'direct'`: refresh the copy to the mounted
+   *  branch's head on the server, then commit to it. Offer it only after a
+   *  `refresh-and-retry` error; the host refuses it on any other target
+   *  (GIT_SERVE_SPEC §8a). */
+  refreshFirst?: boolean;
   /** Resume instead of a fresh save. `open-pr` opens the PR for the branch a
    *  failed attempt already pushed (CT-6), using the error event's `openPR`
    *  context unchanged; the host refuses a context it did not mint for this app. */
