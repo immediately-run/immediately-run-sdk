@@ -23,7 +23,6 @@
   "scripts/lib/dts-shape.mjs:parseDts",
   "scripts/lib/dts-shape.mjs:resolveDts",
   "scripts/lib/treeCompare.mjs:fileDigest",
-  "scripts/release-trust-root.mjs:(file)",
   "scripts/sync-provider-icons.mjs:(file)",
   "src/safeContent/mdastDeps.ts:(file)"
 ]
