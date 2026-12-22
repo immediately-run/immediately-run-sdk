@@ -39,7 +39,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Thrown when a freshly-built manifest would overwrite an already-committed one
  *  with different bytes — i.e. a published version's artifact was mutated. */
-export class ImmutabilityViolation extends Error {
+class ImmutabilityViolation extends Error {
   constructor(versions) {
     super(
       `Immutability violation: the integrity trust root for already-published ` +
