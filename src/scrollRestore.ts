@@ -5,8 +5,8 @@
 // The failure this exists to prevent: an app's document grows as it renders, so an
 // offset applied on arrival is clamped to whatever height exists at that instant and
 // the reader lands near the top — the very defect the feature is meant to remove. So
-// the restore waits until the content is tall enough to hold the offset, and gives up
-// rather than fighting either the clock or the reader.
+// the restore waits until the content is tall enough to hold the offset, gives up
+// waiting at a deadline, and never fights the reader.
 
 /** A geometry sample of the scroller, plus how the attempt is going. */
 export interface RestoreSample {
@@ -39,10 +39,12 @@ export const RESTORE_EPSILON_PX = 2;
 /**
  * The one decision, given a sample.
  *
- * - `abandon` — the reader has taken over, or the deadline passed. Never fight a
- *   user, and never scroll a page they have already started reading.
+ * - `abandon` — the reader has taken over, or the deadline passed with the content
+ *   still too short. Never fight a user.
  * - `apply` — the content can hold the offset (or the offset is already reached,
- *   within {@link RESTORE_EPSILON_PX}); scroll and finish.
+ *   within {@link RESTORE_EPSILON_PX}); scroll and finish. This holds past the deadline
+ *   too: on a busy main thread the first sample that can apply runs late (IR-165). The
+ *   caller must then give the reader's own scroll a chance to arrive before scrolling.
  * - `wait` — the content is still too short; sample again.
  *
  * A non-finite or negative target is treated as nothing to restore (`abandon`), so a
@@ -53,9 +55,9 @@ export const nextRestoreAction = (sample: RestoreSample): RestoreAction => {
   if (!Number.isFinite(target) || target <= 0) return 'abandon';
   if (userScrolled) return 'abandon';
   if (Math.abs(current - target) <= RESTORE_EPSILON_PX) return 'apply';
-  if (elapsedMs >= RESTORE_DEADLINE_MS) return 'abandon';
   // The furthest this scroller can currently reach. Applying before the content is
   // this tall is what clamps the reader to the top.
   const reachable = Math.max(0, scrollHeight - clientHeight);
-  return reachable >= target ? 'apply' : 'wait';
+  if (reachable >= target) return 'apply';
+  return elapsedMs >= RESTORE_DEADLINE_MS ? 'abandon' : 'wait';
 };
