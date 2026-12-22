@@ -118,7 +118,7 @@ export type ChatError =
  * Capability: `llm:chat`. Catalog name: `llm:chat`.
  * @throws `StreamError & { code: ChatError }` if the host rejects the stream.
  */
-export function chat(req: { messages: ChatMessage[]; tools?: ToolDef[]; responseFormat?: 'text' | 'json'; maxTokens?: number; modelHint?: 'fast' | 'smart' }): AsyncGenerator<ChatDelta, ChatResult, void> {
+export function chat(req: { messages: ChatMessage[]; tools?: ToolDef[]; responseFormat?: 'text' | 'json'; maxTokens?: number; modelHint?: 'fast' | 'smart'; model?: { providerId: string; model: string }; thinking?: string }): AsyncGenerator<ChatDelta, ChatResult, void> {
   return invokeStream<ChatDelta, ChatResult>("llm:chat", req);
 }
 
