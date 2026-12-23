@@ -561,7 +561,7 @@
     "useHostAttention": "fn(0..0)"
   },
   "hostRuntime": {
-    "ImmediatelyRunGlobal": "interface(appMountPath?, protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
+    "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "getHostRuntime": "fn(0..0)"
   },
   "hostTransport": {
@@ -682,7 +682,7 @@
     "INTERRUPTED_TURN_TEXT": "const(\"(turn interrupted by the user)\")",
     "IR_MARKERS": "const({'ir.deps', 'ir.eval', 'ir.fetch', 'ir.fmp', 'ir.interactive', 'ir.mount', 'ir.open', 'ir.refresh', 'ir.sandbox.boot', 'ir.transpile', 'ir.verify'})",
     "ImageBlock": "object(data, mimeType, type)",
-    "ImmediatelyRunGlobal": "interface(appMountPath?, protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
+    "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "Include": "fn(1..1)",
     "IncludeMode": "union('compiled'|'interpreted')",
     "IncludeModeContext": "const(react.Context<IncludeMode>)",
@@ -790,7 +790,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.99.0\")",
+    "SDK_VERSION": "const(\"0.99.2\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1482,9 +1482,9 @@
     "useTinkerableLink": "fn(1..1)"
   },
   "runtime": {
-    "ImmediatelyRunGlobal": "interface(appMountPath?, protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
+    "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.99.0\")",
+    "SDK_VERSION": "const(\"0.99.2\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1697,7 +1697,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.99.0\")"
+    "SDK_VERSION": "const(\"0.99.2\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
