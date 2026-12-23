@@ -56,6 +56,16 @@ const elementScroller = (el: HTMLElement): Scroller => ({
   },
 });
 
+/** How long a late restore waits for a scroll the reader made while the main thread was
+ *  blocked. Counted in frames, not milliseconds, because the event arrives with a frame
+ *  and frames stretch with the slowness. Measured in Chromium with the CPU slowed 20×,
+ *  it came as late as the fourth (IR-165); the rest is margin. */
+const LATE_CHECK_FRAMES = 6;
+
+const afterFrames = (count: number, then: () => void): void => {
+  requestAnimationFrame(() => (count > 1 ? afterFrames(count - 1, then) : then()));
+};
+
 export interface ScrollRestorationProps {
   /** The element that scrolls. Omit when the document scrolls. */
   scroller?: RefObject<HTMLElement | null>;
@@ -97,12 +107,14 @@ export const ScrollRestoration = ({ scroller }: ScrollRestorationProps = {}): nu
     if (direction === 'push') return;
     if (hasFragment) return; // an explicit #fragment outranks a remembered position
     if (typeof rememberedOffset !== 'number') return;
-    const s = resolve();
-    if (!s) return;
+    const initial = resolve();
+    if (!initial) return;
+    let s: Scroller = initial;
 
     const startedAt = Date.now();
     let userScrolled = false;
     let done = false;
+    let lateCheckPending = false;
 
     const finish = () => {
       done = true;
@@ -111,34 +123,60 @@ export const ScrollRestoration = ({ scroller }: ScrollRestorationProps = {}): nu
       timers.forEach(clearTimeout);
     };
 
-    const attempt = () => {
+    // The reader wins: the first scroll they make ends the attempt.
+    const onScroll = () => {
+      // Our own `scrollTo` fires this too; `done` is set before the event lands
+      // because `finish()` runs synchronously after `apply`.
+      if (!done) userScrolled = true;
+    };
+
+    // The caller's scroller may render after this effect ran; until it does, `resolve()`
+    // answers with the document. Move over to it as soon as a sample finds it.
+    let watched = scrollerRef.current?.current;
+    const followScroller = () => {
+      const el = scrollerRef.current?.current;
+      if (!el || el === watched) return;
+      watched = el;
+      stopListening();
+      s = elementScroller(el);
+      stopListening = s.listen(onScroll);
+    };
+
+    const attempt = (lateCheck = false) => {
       if (done) return;
+      // Before the wait's guard: a scroller that appears during the wait must be listened to,
+      // or the last check would move a reader who has scrolled it.
+      followScroller();
+      if (lateCheckPending && !lateCheck) return;
+      const elapsedMs = Date.now() - startedAt;
       const action = nextRestoreAction({
         target: rememberedOffset,
         scrollHeight: s.scrollHeight(),
         clientHeight: s.clientHeight(),
         current: s.offset(),
-        elapsedMs: Date.now() - startedAt,
+        elapsedMs,
         userScrolled,
       });
       if (action === 'wait') return;
+      // Past the deadline the reader may have scrolled already, with the event still
+      // queued behind this sample. Let it arrive, then decide again.
+      if (action === 'apply' && elapsedMs >= RESTORE_DEADLINE_MS && !lateCheck) {
+        lateCheckPending = true;
+        afterFrames(LATE_CHECK_FRAMES, () => attempt(true));
+        return;
+      }
       if (action === 'apply') s.scrollTo(rememberedOffset);
       finish();
     };
 
-    // The reader wins: the first scroll they make ends the attempt. Registered
-    // before the first attempt so a scroll during that frame is not missed.
-    const stopListening = s.listen(() => {
-      // Our own `scrollTo` fires this too; `done` is set before the event lands
-      // because `finish()` runs synchronously after `apply`.
-      if (!done) userScrolled = true;
-    });
+    // Registered before the first attempt so a scroll during that frame is not missed.
+    let stopListening = s.listen(onScroll);
 
     // The content arrives asynchronously, so sample as it grows: on DOM changes, on
     // the same ladder `ScrollAfterNavigation` uses, and once at the deadline.
     const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => attempt());
     observer?.observe(document.body, { childList: true, subtree: true });
-    const timers = [0, 120, 300, 600, RESTORE_DEADLINE_MS].map((ms) => setTimeout(attempt, ms));
+    const timers = [0, 120, 300, 600, RESTORE_DEADLINE_MS].map((ms) => setTimeout(() => attempt(), ms));
 
     return finish;
     // eslint-disable-next-line react-hooks/exhaustive-deps
