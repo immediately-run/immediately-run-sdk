@@ -12,24 +12,36 @@ describe('validateMarker — the LP-5 host vocabulary allowlist', () => {
     expect(validateMarker({ name: 'ir.fmp', at: 1 })).toEqual({ name: 'ir.fmp', at: 1 });
   });
 
-  it('accepts a recognized per-module/per-dep sub-mark, inheriting the aggregate schema', () => {
-    expect(validateMarker({ name: 'ir.transpile.mod[/src/App.tsx]', at: 2, attrs: { moduleCount: 1 } })).toEqual({
-      name: 'ir.transpile.mod[/src/App.tsx]',
-      at: 2,
-      attrs: { moduleCount: 1 },
-    });
-    expect(validateMarker({ name: 'ir.deps.pkg[react@18.2.0]', at: 3, attrs: { bytes: 9 } })).toEqual({
-      name: 'ir.deps.pkg[react@18.2.0]',
-      at: 3,
-      attrs: { bytes: 9 },
-    });
+  it('takes a module or package as an attribute value, never as a name (§3.1, IR-148)', () => {
+    const mod = { name: 'ir.transpile', at: 2, attrs: { module: '/src/App.tsx', bytesIn: 9 } };
+    const pkg = { name: 'ir.deps', at: 3, attrs: { package: 'react@18.2.0', bytes: 9 } };
+    expect(validateMarker(mod)).toEqual(mod);
+    expect(validateMarker(pkg)).toEqual(pkg);
+    for (const name of ['ir.transpile.mod[../../x]', 'ir.transpile.mod[/src/App.tsx]', 'ir.deps.pkg[react@18.2.0]']) {
+      expect(isAllowedMarkerName(name)).toBe(false);
+      expect(validateMarker({ name, at: 1 })).toBeNull();
+    }
+    // Each belongs to its own phase.
+    expect(validateMarker({ name: 'ir.deps', at: 1, attrs: { module: '/src/App.tsx' } })).toBeNull();
+  });
+
+  it.each([
+    ['ir.transpile', { module: 7 }],
+    ['ir.transpile', { moduleCount: '<img>' }],
+    ['ir.transpile', { moduleCount: Number.NaN }],
+    ['ir.transpile', { cacheHit: 'yes' }],
+    ['ir.deps', { package: ['react'] }],
+    ['ir.deps', { bytes: null }],
+    ['ir.interactive', { cold: 1 }],
+  ])('DROPS %s carrying a value of the wrong type: %j', (name, attrs) => {
+    expect(validateMarker({ name, at: 1, attrs })).toBeNull();
   });
 
   // The adversarial core: an untrusted sandbox must not mint arbitrary names/values
   // into the host timeline.
   it("DROPS an unknown marker name (a sandbox can't invent vocabulary)", () => {
     expect(validateMarker({ name: 'ir.evil', at: 1 })).toBeNull();
-    expect(validateMarker({ name: 'ir.fetch.evil', at: 1 })).toBeNull(); // not a defined sub-mark form
+    expect(validateMarker({ name: 'ir.fetch.evil', at: 1 })).toBeNull();
     expect(validateMarker({ name: 'totally.made.up', at: 1, attrs: { x: 1 } })).toBeNull();
   });
 
