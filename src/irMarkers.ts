@@ -13,14 +13,16 @@
  * table). A forwarded marker is accepted only if BOTH its name is defined here AND
  * every attribute key it carries is in that marker's allowed set (LP-5). An empty
  * array means "no attributes" (a bare mark).
+ * A name never carries free text: a mark about one module or package is the aggregate's,
+ * with the path or `name@version` in `module` / `package` (§3.1).
  */
 export const IR_MARKERS = {
   'ir.open': ['url', 'provider', 'ns', 'repo', 'ref', 'refKind'],
   'ir.fetch': ['source', 'bytes', 'requestCount', 'cacheHit', 'httpStatus'],
   'ir.mount': ['phantomCount', 'writablePrimed'],
   'ir.sandbox.boot': [],
-  'ir.transpile': ['moduleCount', 'cacheHit', 'bytesIn', 'bytesOut'],
-  'ir.deps': ['depCount', 'bytes', 'requestCount', 'cacheHit', 'cdn'],
+  'ir.transpile': ['moduleCount', 'cacheHit', 'bytesIn', 'bytesOut', 'module'],
+  'ir.deps': ['depCount', 'bytes', 'requestCount', 'cacheHit', 'cdn', 'package'],
   'ir.eval': ['moduleCount'],
   'ir.fmp': [],
   'ir.interactive': ['cold'],
@@ -31,20 +33,44 @@ export const IR_MARKERS = {
 /** A canonical `ir.*` load-profiling marker name (a key of {@link IR_MARKERS}). */
 export type IrMarkerName = keyof typeof IR_MARKERS;
 
-// Per-module / per-dep sub-marks (§3): a defined aggregate plus a `[…]` selector,
-// e.g. `ir.transpile.mod[/src/App.tsx]` or `ir.deps.pkg[react@18.2.0]`. A sub-mark
-// inherits its aggregate's attribute schema.
-const SUBMARK_RE = /^(ir\.transpile\.mod|ir\.deps\.pkg)\[[^\]]+\]$/;
-const submarkAggregate = (name: string): IrMarkerName | null =>
-  name.startsWith('ir.transpile.mod') ? 'ir.transpile' : name.startsWith('ir.deps.pkg') ? 'ir.deps' : null;
+/** The type each attribute's value must have. An attribute means the same thing on every
+ *  marker that carries it, so one table covers them all. */
+const ATTR_TYPES: Record<(typeof IR_MARKERS)[IrMarkerName][number], 'string' | 'number' | 'boolean'> = {
+  url: 'string',
+  provider: 'string',
+  ns: 'string',
+  repo: 'string',
+  ref: 'string',
+  refKind: 'string',
+  source: 'string',
+  bytes: 'number',
+  requestCount: 'number',
+  cacheHit: 'boolean',
+  httpStatus: 'number',
+  phantomCount: 'number',
+  writablePrimed: 'boolean',
+  moduleCount: 'number',
+  bytesIn: 'number',
+  bytesOut: 'number',
+  module: 'string',
+  depCount: 'number',
+  cdn: 'string',
+  package: 'string',
+  cold: 'boolean',
+  result: 'string',
+  blocking: 'boolean',
+};
 
-/** Is `name` a defined top-level `ir.*` marker (not a sub-mark)? */
+const isAttrOfType = (key: string, value: unknown): boolean =>
+  typeof value === ATTR_TYPES[key as keyof typeof ATTR_TYPES] && (typeof value !== 'number' || Number.isFinite(value));
+
+/** Is `name` a defined `ir.*` marker? */
 export const isIrMarkerName = (name: string): name is IrMarkerName =>
   Object.prototype.hasOwnProperty.call(IR_MARKERS, name);
 
-/** Is `name` an accepted marker name — a defined top-level marker OR a recognized
- *  per-module/per-dep sub-mark? */
-export const isAllowedMarkerName = (name: string): boolean => isIrMarkerName(name) || SUBMARK_RE.test(name);
+/** Is `name` an accepted marker name? The same question as {@link isIrMarkerName}, kept
+ *  because it is public API. */
+export const isAllowedMarkerName = (name: string): boolean => isIrMarkerName(name);
 
 /** A marker forwarded across the origin boundary (§3.2): a name, the sandbox-side
  *  `performance.now()` timestamp, and the optional attribute payload. */
@@ -57,24 +83,21 @@ export interface ForwardedMarker {
 
 /**
  * The LP-5 vocabulary allowlist (pure). Accept a forwarded marker ONLY if its name
- * is in the vocabulary AND every attribute key is in that marker's schema. An
- * unknown name — or a defined name carrying an out-of-schema attribute key — is
- * DROPPED (returns `null`), never recorded. This is the gate against an untrusted
- * sandbox minting arbitrary names/values into the host timeline (an injection
- * surface for dashboards / the deferred RUM endpoint). Sub-marks inherit their
- * aggregate's schema.
+ * is in the vocabulary AND every attribute is in that marker's schema with a value of
+ * the right type. Anything else is DROPPED (returns `null`), never recorded. This is
+ * the gate against an untrusted sandbox minting arbitrary names/values into the host
+ * timeline (an injection surface for dashboards / the deferred RUM endpoint).
  */
 export function validateMarker(m: ForwardedMarker | null | undefined): ForwardedMarker | null {
   if (!m || typeof m.name !== 'string') return null;
   if (typeof m.at !== 'number' || !Number.isFinite(m.at)) return null;
-  if (!isAllowedMarkerName(m.name)) return null;
-  const base: IrMarkerName = isIrMarkerName(m.name) ? m.name : submarkAggregate(m.name)!;
-  const allowed: readonly string[] = IR_MARKERS[base];
+  if (!isIrMarkerName(m.name)) return null;
+  const allowed: readonly string[] = IR_MARKERS[m.name];
   const attrs = m.attrs;
   if (attrs !== undefined) {
     if (typeof attrs !== 'object' || attrs === null) return null;
-    for (const key of Object.keys(attrs)) {
-      if (!allowed.includes(key)) return null; // out-of-schema attribute → drop the whole marker
+    for (const [key, value] of Object.entries(attrs)) {
+      if (!allowed.includes(key) || !isAttrOfType(key, value)) return null; // out of schema → drop the whole marker
     }
   }
   return { name: m.name, at: m.at, ...(attrs !== undefined ? { attrs } : {}) };
