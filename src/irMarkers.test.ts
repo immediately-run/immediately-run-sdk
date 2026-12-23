@@ -37,6 +37,44 @@ describe('validateMarker — the LP-5 host vocabulary allowlist', () => {
     expect(validateMarker({ name, at: 1, attrs })).toBeNull();
   });
 
+  // One wrong entry in the type table would refuse a real marker, or let a wrong value in.
+  it('checks every attribute of every marker against its own type', () => {
+    const samples = { string: 'x', number: 1, boolean: true };
+    const TYPES: Record<string, keyof typeof samples> = {
+      url: 'string',
+      provider: 'string',
+      ns: 'string',
+      repo: 'string',
+      ref: 'string',
+      refKind: 'string',
+      source: 'string',
+      bytes: 'number',
+      requestCount: 'number',
+      cacheHit: 'boolean',
+      httpStatus: 'number',
+      phantomCount: 'number',
+      writablePrimed: 'boolean',
+      moduleCount: 'number',
+      bytesIn: 'number',
+      bytesOut: 'number',
+      module: 'string',
+      depCount: 'number',
+      cdn: 'string',
+      package: 'string',
+      cold: 'boolean',
+      result: 'string',
+      blocking: 'boolean',
+    };
+    for (const [name, keys] of Object.entries(IR_MARKERS)) {
+      for (const key of keys) {
+        const accepted = Object.entries(samples).filter(([, v]) =>
+          validateMarker({ name, at: 1, attrs: { [key]: v } }),
+        );
+        expect([name, key, accepted.map(([type]) => type)]).toEqual([name, key, [TYPES[key]]]);
+      }
+    }
+  });
+
   // The adversarial core: an untrusted sandbox must not mint arbitrary names/values
   // into the host timeline.
   it("DROPS an unknown marker name (a sandbox can't invent vocabulary)", () => {
