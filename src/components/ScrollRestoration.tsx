@@ -143,8 +143,11 @@ export const ScrollRestoration = ({ scroller }: ScrollRestorationProps = {}): nu
     };
 
     const attempt = (lateCheck = false) => {
-      if (done || (lateCheckPending && !lateCheck)) return;
+      if (done) return;
+      // Before the wait's guard: a scroller that appears during the wait must be listened to,
+      // or the last check would move a reader who has scrolled it.
       followScroller();
+      if (lateCheckPending && !lateCheck) return;
       const elapsedMs = Date.now() - startedAt;
       const action = nextRestoreAction({
         target: rememberedOffset,

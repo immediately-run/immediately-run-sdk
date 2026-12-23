@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   jest.useRealTimers();
+  Reflect.deleteProperty(document.documentElement, 'scrollHeight'); // back to jsdom's own
   resetEntryState();
   document.body.innerHTML = '';
 });
@@ -194,9 +195,29 @@ describe('ScrollRestoration (R3-627)', () => {
       const { el, unmount } = mountLate(2400);
       act(() => void jest.advanceTimersByTime(0)); // the late sample
       await act(async () => void document.body.appendChild(document.createElement('p')));
-      expect(el.scrollTop).toBe(0); // the DOM change's sample must not cut the wait short
+      expect(el.scrollTop).toBe(0); // the DOM change's sample must not scroll
       act(() => void jest.advanceTimersByTime(200));
       expect(el.scrollTop).toBe(640);
+      unmount();
+    });
+
+    it.each([
+      ['appears', null],
+      ['is replaced', 2400],
+    ])('leaves the reader alone when they scroll a scroller that %s during the wait', async (_how, first) => {
+      Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2400 });
+      const ref = { current: first === null ? null : makeScroller(first).el };
+      act(() => receiveNavigation({ state: { 'ir.scroll': 640 }, direction: 'back' }));
+      const { unmount } = mount(<ScrollRestoration scroller={ref} />);
+      blockPastDeadline();
+      act(() => void jest.advanceTimersByTime(0)); // the late sample
+      const { el } = makeScroller(2400);
+      ref.current = el;
+      await act(async () => undefined); // the DOM change is sampled
+      el.scrollTop = 240;
+      act(() => void el.dispatchEvent(new Event('scroll')));
+      act(() => void jest.advanceTimersByTime(RESTORE_DEADLINE_MS));
+      expect(el.scrollTop).toBe(240);
       unmount();
     });
 
@@ -230,6 +251,24 @@ describe('ScrollRestoration (R3-627)', () => {
       act(() => void jest.advanceTimersByTime(200));
       expect(ref.current.scrollTop).toBe(640);
       unmount();
+    });
+
+    it('stops listening to the document once it has moved over', () => {
+      const listening = new Set<unknown>();
+      const add = jest.spyOn(window, 'addEventListener').mockImplementation((type, fn) => {
+        if (type === 'scroll') listening.add(fn);
+      });
+      const remove = jest.spyOn(window, 'removeEventListener').mockImplementation((type, fn) => {
+        if (type === 'scroll') listening.delete(fn);
+      });
+      const { ref, unmount } = mountWithoutScroller();
+      expect(listening.size).toBeGreaterThan(0);
+      ref.current = makeScroller(2400).el;
+      act(() => void jest.advanceTimersByTime(200));
+      unmount();
+      expect(listening.size).toBe(0);
+      add.mockRestore();
+      remove.mockRestore();
     });
 
     it('leaves the reader alone when they scroll it first', async () => {
