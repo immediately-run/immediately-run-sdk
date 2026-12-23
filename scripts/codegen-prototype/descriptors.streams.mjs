@@ -195,6 +195,14 @@ export const methods = [
         responseFormat: { type: 'string', enum: ['text', 'json'] },
         maxTokens: num(),
         modelHint: { type: 'string', enum: ['fast', 'smart'] },
+        // R3-620 (LLM_AND_AGENTS_SPEC §0 editing-session exception): requires
+        // `llm:chooseModel`; omit otherwise — the host refuses a frame without it.
+        model: {
+          ...obj({ providerId: str(), model: str() }),
+          description: 'A concrete { providerId, model } pair. Requires llm:chooseModel; omit otherwise.',
+        },
+        // R3-1122: one of the chosen model's `thinking.levels`.
+        thinking: { ...str(), description: "One of the chosen model's thinking levels." },
       },
     },
     event: ref('ChatDelta'),

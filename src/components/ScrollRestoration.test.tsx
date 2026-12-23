@@ -48,12 +48,17 @@ const makeScroller = (scrollHeight: number, clientHeight = 700) => {
   return { el, grow: (to: number) => (height = to) };
 };
 
+/** Hold the main thread past the deadline: the clock moves on and no timer runs, so
+ *  the restore's first sample is a late one. */
+const blockPastDeadline = () => jest.setSystemTime(Date.now() + RESTORE_DEADLINE_MS * 2);
+
 beforeEach(() => {
   jest.useFakeTimers();
   resetEntryState();
 });
 afterEach(() => {
   jest.useRealTimers();
+  Reflect.deleteProperty(document.documentElement, 'scrollHeight'); // back to jsdom's own
   resetEntryState();
   document.body.innerHTML = '';
 });
@@ -153,5 +158,131 @@ describe('ScrollRestoration (R3-627)', () => {
 
     expect(el.scrollTop).toBe(120);
     unmount();
+  });
+
+  describe('when the first sample runs after the deadline (IR-165)', () => {
+    const mountLate = (scrollHeight: number) => {
+      const { el } = makeScroller(scrollHeight);
+      act(() => receiveNavigation({ state: { 'ir.scroll': 640 }, direction: 'back' }));
+      const { unmount } = mount(<ScrollRestoration scroller={{ current: el }} />);
+      blockPastDeadline();
+      return { el, unmount };
+    };
+
+    it('restores the offset when the page can hold it', () => {
+      const { el, unmount } = mountLate(2400);
+      act(() => void jest.advanceTimersByTime(200));
+      expect(el.scrollTop).toBe(640);
+      unmount();
+    });
+
+    it.each([
+      ['just after that sample', 0],
+      ['four frames after it, as measured on a slow CPU', 4 * 16],
+    ])('leaves the reader alone when their scroll event lands %s', (_when, delayMs) => {
+      const { el, unmount } = mountLate(2400);
+      act(() => void jest.advanceTimersByTime(0)); // the late sample
+      act(() => void jest.advanceTimersByTime(delayMs));
+      expect(el.scrollTop).toBe(0); // it must wait, not apply
+      el.scrollTop = 240;
+      act(() => void el.dispatchEvent(new Event('scroll')));
+      act(() => void jest.advanceTimersByTime(RESTORE_DEADLINE_MS * 2));
+      expect(el.scrollTop).toBe(240);
+      unmount();
+    });
+
+    it('still waits for that scroll event when the page changes meanwhile', async () => {
+      const { el, unmount } = mountLate(2400);
+      act(() => void jest.advanceTimersByTime(0)); // the late sample
+      await act(async () => void document.body.appendChild(document.createElement('p')));
+      expect(el.scrollTop).toBe(0); // the DOM change's sample must not scroll
+      act(() => void jest.advanceTimersByTime(200));
+      expect(el.scrollTop).toBe(640);
+      unmount();
+    });
+
+    it.each([
+      ['appears', null],
+      ['is replaced', 2400],
+    ])('leaves the reader alone when they scroll a scroller that %s during the wait', async (_how, first) => {
+      Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2400 });
+      const ref = { current: first === null ? null : makeScroller(first).el };
+      act(() => receiveNavigation({ state: { 'ir.scroll': 640 }, direction: 'back' }));
+      const { unmount } = mount(<ScrollRestoration scroller={ref} />);
+      blockPastDeadline();
+      act(() => void jest.advanceTimersByTime(0)); // the late sample
+      const { el } = makeScroller(2400);
+      ref.current = el;
+      await act(async () => undefined); // the DOM change is sampled
+      el.scrollTop = 240;
+      act(() => void el.dispatchEvent(new Event('scroll')));
+      act(() => void jest.advanceTimersByTime(RESTORE_DEADLINE_MS));
+      expect(el.scrollTop).toBe(240);
+      unmount();
+    });
+
+    it('gives up when the page is too short', () => {
+      const { el, unmount } = mountLate(700);
+      act(() => void jest.advanceTimersByTime(RESTORE_DEADLINE_MS * 2));
+      expect(el.scrollTop).toBe(0);
+      unmount();
+    });
+
+    it('does not scroll after an unmount during the wait', () => {
+      const { el, unmount } = mountLate(2400);
+      act(() => void jest.advanceTimersByTime(0)); // the late sample
+      unmount();
+      act(() => void jest.advanceTimersByTime(200));
+      expect(el.scrollTop).toBe(0);
+    });
+  });
+
+  describe('when the scroller is not in the page yet (IR-165)', () => {
+    const mountWithoutScroller = () => {
+      const ref: { current: HTMLElement | null } = { current: null };
+      act(() => receiveNavigation({ state: { 'ir.scroll': 640 }, direction: 'back' }));
+      return { ref, ...mount(<ScrollRestoration scroller={ref} />) };
+    };
+
+    it('restores it once it appears', () => {
+      const { ref, unmount } = mountWithoutScroller();
+      act(() => void jest.advanceTimersByTime(120));
+      ref.current = makeScroller(2400).el;
+      act(() => void jest.advanceTimersByTime(200));
+      expect(ref.current.scrollTop).toBe(640);
+      unmount();
+    });
+
+    it('stops listening to the document once it has moved over', () => {
+      const listening = new Set<unknown>();
+      const add = jest.spyOn(window, 'addEventListener').mockImplementation((type, fn) => {
+        if (type === 'scroll') listening.add(fn);
+      });
+      const remove = jest.spyOn(window, 'removeEventListener').mockImplementation((type, fn) => {
+        if (type === 'scroll') listening.delete(fn);
+      });
+      const { ref, unmount } = mountWithoutScroller();
+      expect(listening.size).toBeGreaterThan(0);
+      ref.current = makeScroller(2400).el;
+      act(() => void jest.advanceTimersByTime(200));
+      unmount();
+      expect(listening.size).toBe(0);
+      add.mockRestore();
+      remove.mockRestore();
+    });
+
+    it('leaves the reader alone when they scroll it first', async () => {
+      const { ref, unmount } = mountWithoutScroller();
+      act(() => void jest.advanceTimersByTime(120));
+      const { el, grow } = makeScroller(700);
+      ref.current = el;
+      await act(async () => undefined); // the DOM change is sampled
+      el.scrollTop = 120;
+      act(() => void el.dispatchEvent(new Event('scroll')));
+      grow(2400);
+      act(() => void jest.advanceTimersByTime(RESTORE_DEADLINE_MS));
+      expect(el.scrollTop).toBe(120);
+      unmount();
+    });
   });
 });

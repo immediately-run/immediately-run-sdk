@@ -58,6 +58,20 @@ describe('nextRestoreAction (R3-627)', () => {
     expect(nextRestoreAction(sample({ scrollHeight: 2400, elapsedMs: RESTORE_DEADLINE_MS - 1 }))).toBe('apply');
   });
 
+  it('past the deadline, still applies an offset the page can hold (IR-165)', () => {
+    // On a busy main thread the first sample that can apply runs late.
+    expect(nextRestoreAction(sample({ elapsedMs: RESTORE_DEADLINE_MS }))).toBe('apply');
+    expect(nextRestoreAction(sample({ elapsedMs: RESTORE_DEADLINE_MS * 10 }))).toBe('apply');
+  });
+
+  it('past the deadline, abandons an offset the page cannot hold', () => {
+    expect(nextRestoreAction(sample({ scrollHeight: 800, elapsedMs: RESTORE_DEADLINE_MS * 10 }))).toBe('abandon');
+  });
+
+  it('past the deadline, never moves a reader who has scrolled', () => {
+    expect(nextRestoreAction(sample({ elapsedMs: RESTORE_DEADLINE_MS * 10, userScrolled: true }))).toBe('abandon');
+  });
+
   it('follows a growing document to the one sample that can apply', () => {
     // The real shape of the bug: replay a document filling in, and assert the whole
     // sequence rather than three independent guesses.
