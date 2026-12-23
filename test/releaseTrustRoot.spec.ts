@@ -158,7 +158,7 @@ cd '${dev}' && git commit -q --allow-empty -m raced && git push -q origin HEAD:m
     const failed = run([pubDir]);
 
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toMatch(/^::error::.*push/m);
+    expect(failed.stderr).toMatch(/^::error::! \[(remote )?rejected\].*push/m);
     expect(pushes()).toBe(3);
     expect(failed.outputs).toEqual({});
 
@@ -173,6 +173,64 @@ cd '${dev}' && git commit -q --allow-empty -m raced && git push -q origin HEAD:m
     expect(taggedCommit()).toBe(tagged);
     expect(git(clone, 'diff', '--name-only', tagged, rerun.outputs.trust_root)).toBe('');
     expect(changedFiles(built, 'main')).toEqual([MANIFEST]);
+  });
+
+  /** Put a manifest for `version` in the payload, as the build or the backfill does. */
+  const addToPayload = (version: string, content: string) => {
+    mkdirSync(join(pubDir, 'v', version), { recursive: true });
+    writeFileSync(join(pubDir, 'v', version, 'integrity.json'), content);
+  };
+
+  it('keeps the manifest of a release that finished during the approval wait', () => {
+    // 0.92.0 is built with 0.91.0 merged but not yet released, so its commit lacks that manifest.
+    const built092 = merge('0.92.0');
+    const clone092 = join(dir, 'clone092');
+    git(dir, 'clone', '--depth', '1', `file://${origin}`, clone092);
+    expect(run([pubDir]).status).toBe(0);
+
+    clone = clone092;
+    pubDir = join(dir, 'payload092');
+    addToPayload('0.92.0', '{"version":"0.92.0"}\n');
+    const { status, outputs } = run([pubDir], built092);
+
+    expect(status).toBe(0);
+    const manifests = [MANIFEST, 'integrity/v0.92.0/integrity.json'];
+    expect(changedFiles(built092, 'v0.92.0')).toEqual(manifests);
+    expect(changedFiles(built092, 'main')).toEqual(manifests);
+    expect(git(origin, 'show', `v0.92.0:${MANIFEST}`)).toBe('{"version":"0.91.0"}');
+    expect(git(origin, 'rev-parse', `${outputs.trust_root}^`)).toBe(built092);
+  });
+
+  it('refuses before tagging when the payload disagrees with a manifest on main', () => {
+    mkdirSync(join(dev, 'integrity', 'v0.90.0'), { recursive: true });
+    writeFileSync(join(dev, 'integrity', 'v0.90.0', 'integrity.json'), '{"version":"0.90.0"}\n');
+    const moved = merge('0.92.0');
+    addToPayload('0.90.0', '{"version":"0.90.0","altered":true}\n');
+
+    const { status, stderr } = run([pubDir]);
+
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/^::error::Immutability violation.*0\.90\.0/m);
+    expect(git(origin, 'tag', '--list')).toBe('');
+    expect(git(origin, 'rev-parse', 'main')).toBe(moved);
+  });
+
+  it('refuses when the tag pins other bytes for the version', () => {
+    // A run tags 0.91.0 but never reaches main; then the version is built again from other source.
+    moveMainDuringPushes(3);
+    expect(run([pubDir]).status).toBe(1);
+    const tagged = taggedCommit();
+    const main = git(origin, 'rev-parse', 'main');
+    clone = join(dir, 'later');
+    git(dir, 'clone', '--depth', '1', `file://${origin}`, clone);
+    addToPayload('0.91.0', '{"version":"0.91.0","other":true}\n');
+
+    const { status, stderr } = run([pubDir], main);
+
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/^::error::Tag v0\.91\.0 already exists/m);
+    expect(taggedCommit()).toBe(tagged);
+    expect(git(origin, 'rev-parse', 'main')).toBe(main);
   });
 
   it('leaves main alone when it already holds the manifest', () => {

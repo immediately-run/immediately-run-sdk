@@ -12,6 +12,9 @@
  * a COPY of it is made in a temporary worktree and pushed there. The tag is then not
  * an ancestor of `main`, and need not be: site-main reads the manifests at the tag.
  *
+ * It reads EVERY version's manifest at the newest tag, so `integrity/` starts from
+ * `main`'s, which holds those of releases that finished while this one waited.
+ *
  * The tag is pushed before `main`. If `main` then refuses all the attempts, nothing
  * has been published, and re-running the job finds the tag and finishes the rest.
  *
@@ -61,8 +64,16 @@ const assertBuiltTree = (builtSha) => {
   }
 };
 
+/** Take `main`'s manifests into the checkout. Without them the tag would lack a version
+ *  released during the approval wait, and the immutability guard would not see it. */
+const adoptMainManifests = () => {
+  git(['fetch', 'origin', 'main']);
+  if (git(['ls-tree', 'FETCH_HEAD', 'integrity/'])) git(['checkout', 'FETCH_HEAD', '--', 'integrity/']);
+};
+
 /** Commit `integrity/` on top of the built commit, if it changed. */
 const commitTrustRoot = (pubDir, tag) => {
+  adoptMainManifests();
   syncRepoIntegrity(pubDir, process.cwd());
   git(['add', 'integrity/']);
   if (!git(['diff', '--cached', '--name-only'])) {
@@ -73,15 +84,35 @@ const commitTrustRoot = (pubDir, tag) => {
   return true;
 };
 
+/** Refuse an existing tag that pins other bytes for this version than this run built. */
+const assertTagPinsThisBuild = (tag, trustRoot) => {
+  git(['fetch', '--no-tags', 'origin', `refs/tags/${tag}`]);
+  const manifestAt = (commit) => git(['ls-tree', commit, `integrity/${tag}/integrity.json`]);
+  if (manifestAt('FETCH_HEAD') !== manifestAt(trustRoot)) {
+    throw new Error(
+      `Tag ${tag} already exists, and its integrity/${tag}/integrity.json is not the one this run built. ` +
+        'Bump the package version. Nothing was pushed.',
+    );
+  }
+};
+
 /** Tag the trust root unless origin has the tag. Returns whether this run created it. */
 const pushTag = (tag, version, trustRoot) => {
   if (git(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) {
+    assertTagPinsThisBuild(tag, trustRoot);
     console.log(`::notice::tag ${tag} already exists — skipping.`);
     return false;
   }
   git(['tag', '-a', tag, '-m', `@immediately-run/sdk ${version}`, trustRoot]);
   git(['push', 'origin', `refs/tags/${tag}`]);
   return true;
+};
+
+/** An error's message, with git's own reason first: an annotation shows only the first line. */
+const describeError = (err) => {
+  const lines = (err.stderr ?? '').split('\n').filter((line) => line.trim() && !line.startsWith('hint:'));
+  const reason = lines.find((line) => line.startsWith(' ! ')) ?? lines.at(-1);
+  return reason ? `${reason.trim()} (${err.message.split('\n')[0]})` : err.message;
 };
 
 /** Copy the trust-root commit onto `base` in a temporary worktree. Returns the copy, or
@@ -114,7 +145,11 @@ const pushToMain = (trustRoot) => {
       return;
     } catch (err) {
       if (attempt === MAIN_PUSH_ATTEMPTS) throw err;
-      console.log(`::notice::push to main refused (attempt ${attempt} of ${MAIN_PUSH_ATTEMPTS}); trying its new tip.`);
+      console.log(
+        `::notice::push to main refused (attempt ${attempt} of ${MAIN_PUSH_ATTEMPTS}); trying its new tip. ${describeError(
+          err,
+        )}`,
+      );
     }
   }
 };
@@ -148,6 +183,6 @@ try {
   else if (args.length === 1 && !args[0].startsWith('--')) release(args[0]);
   else throw new Error('usage: release-trust-root.mjs <pubDir> | --assert-publishable <trustRoot> <tag>');
 } catch (err) {
-  console.error(`::error::${err.message}`);
+  console.error(`::error::${describeError(err)}`);
   process.exit(1);
 }
