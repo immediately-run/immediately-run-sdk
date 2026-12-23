@@ -85,6 +85,9 @@ jobs:
       # behind a step that looked like a gate.
       - run: npm run format:check
       - run: npm run check:format-staged
+      # IR-161: the type-aware lint rules (R3-1082). `--max-warnings 0` is in the script,
+      # and known violations are in the suppressions baseline, so any new one fails here.
+      - run: npm run lint
       # Fail fast on a circular import — the sandbox bundler infinite-loops on one
       # at app boot ("Maximum call stack size exceeded"). Caught the 0.2.7 cycle.
       - run: npm run check:circular
