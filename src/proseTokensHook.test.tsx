@@ -25,6 +25,8 @@ const updates = new Set<(paths: string[]) => void>();
 const files = new Map<string, string>();
 /** Reads of a token file; the lookup reads markers too. */
 let reads: string[] = [];
+/** When set, the next read of a token file keeps its text and waits for this. */
+let held: Promise<void> | null = null;
 
 const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 const contentOf = (path: string): string => {
@@ -57,8 +59,13 @@ beforeAll(() => {
         return { size, mtimeMs: 0, isFile: () => true, isDirectory: () => false };
       },
       readFile: async (path: string) => {
-        if (path.endsWith('.css')) reads.push(path);
-        return contentOf(path);
+        const text = contentOf(path);
+        if (!path.endsWith('.css')) return text;
+        reads.push(path);
+        const wait = held;
+        held = null;
+        await wait;
+        return text;
       },
       writeFile: async () => {},
       readdir: async () => [],
@@ -97,15 +104,19 @@ const edit = async (path: string, text: string) => {
 const open = async (filename: string) => {
   const container = document.createElement('div');
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <StrictMode>
-        <Prose filename={filename} />
-      </StrictMode>,
-    ),
-  );
-  await settle();
+  const show = async (file: string) => {
+    act(() =>
+      root.render(
+        <StrictMode>
+          <Prose filename={file} />
+        </StrictMode>,
+      ),
+    );
+    await settle();
+  };
+  await show(filename);
   return {
+    show,
     accent: () => (container.firstElementChild as HTMLElement).style.getPropertyValue('--accent'),
     close: () => act(() => root.unmount()),
   };
@@ -151,6 +162,26 @@ describe('the author token file in a stage frame', () => {
 
     await edit('src/App.tsx', 'export default 1;');
     expect(reads).toHaveLength(2);
+    page.close();
+  });
+
+  it.each([
+    ['an edit', 'README.md', () => edit(PROSE_TOKEN_FILE, accent('blue'))],
+    ['a move to a page another file governs', 'guide/intro.md', async () => {}],
+  ])('%s during a read starts its own, and the late one is dropped', async (_, next, change) => {
+    put(PROSE_TOKEN_FILE, accent('red'));
+    put(`guide/${PROSE_TOKEN_FILE}`, accent('blue'));
+    let release = () => {};
+    held = new Promise((resolve) => (release = resolve));
+    const page = await open('README.md');
+    expect(page.accent()).toBe('');
+
+    await change();
+    await page.show(next);
+    expect(page.accent()).toBe('blue');
+    release();
+    await settle();
+    expect(page.accent()).toBe('blue');
     page.close();
   });
 
