@@ -692,6 +692,10 @@
     "Invite": "interface(avatarUrl?, invitedAt?, invitedBy, login?, name?, owner, role, spaceId, uid)",
     "IrMarkerName": "alias(keyof typeof IR_MARKERS)",
     "ItemDragError": "interface(code)",
+    "JOB_TASK": "const(\"run-job\")",
+    "JobEvent": "interface(bytes(0..0), eventId, json(0..0), kind, receivedAt, runId, text(0..0), triggerId)",
+    "JobHandler": "fn(1..1)",
+    "JobResult": "union(void|{summary?})",
     "KindModelInfo": "interface(dimensions?, id, maxInputs?, name)",
     "LOADING_TIMINGS": "const({fadeMs, shimmerMs, spinThresholdMs})",
     "LaunchErrorCode": "union('budget'|'cancelled'|'forbidden'|'invalid-params'|'revoked'|'unknown'|'unsupported')",
@@ -792,7 +796,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.100.0\")",
+    "SDK_VERSION": "const(\"0.101.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1010,6 +1014,7 @@
     "onSecretsChange": "fn(1..1)",
     "onSessionMountsChange": "fn(1..1)",
     "onSpacesModeChange": "fn(1..1)",
+    "onTaskInput": "fn(1..1)",
     "onThemeCatalogChange": "fn(1..1)",
     "onVcsStateChange": "fn(1..1)",
     "onWorkspaceChange": "fn(1..1)",
@@ -1059,6 +1064,7 @@
     "revokeInvite": "fn(2..2)&{try}",
     "revokeSecret": "fn(1..1)",
     "runAgent": "fn(1..1)",
+    "runJob": "fn(1..1)",
     "runMetadataQuery": "fn(3..4)",
     "sandboxFs": "fn(0..0)",
     "sanitizeUrl": "fn(1..1)",
@@ -1157,6 +1163,13 @@
     "isIrMarkerName": "fn(1..1)",
     "resolveInteractive": "fn(1..2)",
     "validateMarker": "fn(1..1)"
+  },
+  "job": {
+    "JOB_TASK": "const(\"run-job\")",
+    "JobEvent": "interface(bytes(0..0), eventId, json(0..0), kind, receivedAt, runId, text(0..0), triggerId)",
+    "JobHandler": "fn(1..1)",
+    "JobResult": "union(void|{summary?})",
+    "runJob": "fn(1..1)"
   },
   "launch": {
     "LaunchErrorCode": "union('budget'|'cancelled'|'forbidden'|'invalid-params'|'revoked'|'unknown'|'unsupported')",
@@ -1486,7 +1499,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.100.0\")",
+    "SDK_VERSION": "const(\"0.101.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1614,6 +1627,7 @@
     "completeTask": "fn(1..1)",
     "getTaskInput": "fn(0..0)",
     "invokeTask": "fn(1..2)",
+    "onTaskInput": "fn(1..1)",
     "useTaskInput": "fn(0..0)"
   },
   "testing": {
@@ -1699,7 +1713,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.100.0\")"
+    "SDK_VERSION": "const(\"0.101.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",

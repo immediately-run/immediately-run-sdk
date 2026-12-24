@@ -42,6 +42,8 @@ also reachable via subpaths (`@immediately-run/sdk/boot`, `@immediately-run/sdk/
   passed to `boot`. `path` accepts a template (`:slug`, `*`) compiled to an
   anchored regex, or a raw `RegExp` as an escape hatch. Read the match with
   `useRouteParams()` / `useRoute()`. Also `Router`, `navigate`, `useTinkerableLink`.
+- `runJob` (`job`) — run a UI-less module as a job: `runJob(handler)` calls the handler
+  once with the event the host started it for, and reports its return or throw.
 - `MDXProvider` — the MDX context provider used by transformed `.mdx` files.
 - `sandboxTypes` — shared TypeScript types for the sandbox runtime.
 
