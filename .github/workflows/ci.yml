@@ -305,40 +305,16 @@ jobs:
       # is always to bump the package version.
       - name: Commit integrity trust root + tag the release
         id: trust-root
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v$VERSION"
-          node scripts/sync-repo-integrity.mjs gh-pages-publish
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add integrity/
-          if git diff --cached --quiet; then
-            echo "::notice::integrity trust root already up to date."
-          else
-            git commit -m "chore(integrity): sync SDK trust root for ${TAG} [skip ci]"
-            # Rebase before pushing: the release job can run minutes behind HEAD
-            # (approvals queue it), and a plain push loses the race to any merge
-            # that landed meanwhile — which aborts the job BEFORE the npm publish
-            # and Pages deploy steps. The trust-root commit is generated; rebasing
-            # it onto the moved main is always safe.
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
-          fi
-          # `new_tag` is the "a version actually went out" signal the deploy
-          # dispatch below keys on. The release job runs on EVERY approved push to
-          # main, but tagging and publishing are idempotent no-ops when the version
-          # was not bumped — so the tag being newly created is the one event that
-          # means the host's pin range needs to grow.
-          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-            echo "::notice::tag ${TAG} already exists — skipping."
-            echo "new_tag=false" >> "$GITHUB_OUTPUT"
-          else
-            git tag -a "${TAG}" -m "@immediately-run/sdk ${VERSION}"
-            git push origin "refs/tags/${TAG}"
-            echo "new_tag=true" >> "$GITHUB_OUTPUT"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        # release-trust-root.mjs never moves this checkout: every step below publishes the
+        # tree this run built, and `main` gets a copy of the trust-root commit when it moved
+        # during the approval wait (R3-1326).
+        #
+        # Its `new_tag` output is the "a version actually went out" signal the deploy
+        # dispatch below keys on. The release job runs on EVERY approved push to
+        # main, but tagging and publishing are idempotent no-ops when the version
+        # was not bumped — so the tag being newly created is the one event that
+        # means the host's pin range needs to grow.
+        run: node scripts/release-trust-root.mjs gh-pages-publish
 
       # This only PUSHES the payload to the `gh-pages` branch (the accumulating store
       # of every version). Pages serves the branch through the `pages` job below
@@ -351,6 +327,12 @@ jobs:
           # keep_files so previously published v/<version>/ artifacts (each
           # immutable) accumulate rather than being wiped on each docs deploy.
           keep_files: true
+
+      - name: Assert the checkout is still the tagged release
+        env:
+          TRUST_ROOT: ${{ steps.trust-root.outputs.trust_root }}
+          TAG: ${{ steps.trust-root.outputs.tag }}
+        run: node scripts/release-trust-root.mjs --assert-publishable "$TRUST_ROOT" "$TAG"
 
       - name: Publish to npm via trusted publishing (skip if version already published)
         env:

@@ -21,7 +21,7 @@
 import { useEffect, useState } from 'react';
 import { throwOnRefusal } from './protocolRefusal';
 import { protocolRequest, sendMessage, addListener } from './sandboxUtils';
-import { DND_CANCEL, DROPPED_ITEM, PROTOCOL_DND } from './generated/protocol';
+import { DND_CANCEL, DROP_SUBSCRIPTION, DROPPED_ITEM, PROTOCOL_DND } from './generated/protocol';
 import { SCHEMES } from './protocolSchemes';
 
 /** A file/dir being dragged out of an app. `bytes` is present only for a small file
@@ -88,13 +88,36 @@ export const cancelItemDrag = (): void => {
   sendMessage(DND_CANCEL, {});
 };
 
+/** How many `onItemDrop` listeners this app has. The host is told when the first one is
+ *  added and when the last one goes, not about each. */
+let dropListeners = 0;
+
 /** Subscribe to items dropped onto this app by a host-mediated cross-app drag.
  *  Returns an unsubscribe fn. Subscribing is the opt-in: an app that never subscribes
  *  receives nothing (the host shows a "not accepted" cue and the drop is a no-op). */
-export const onItemDrop = (listener: (d: DroppedItem) => void): (() => void) =>
-  addListener(DROPPED_ITEM, (m: { item: DraggableItem; from: string; position: { x: number; y: number } }) =>
-    listener({ item: m.item, from: m.from, position: m.position }),
+export const onItemDrop = (listener: (d: DroppedItem) => void): (() => void) => {
+  const off = addListener(
+    DROPPED_ITEM,
+    (m: { item: DraggableItem; from: string; position: { x: number; y: number } }) =>
+      listener({ item: m.item, from: m.from, position: m.position }),
   );
+  dropListeners += 1;
+  if (dropListeners === 1) sendMessage(DROP_SUBSCRIPTION, { subscribed: true });
+  let subscribed = true;
+  return () => {
+    if (!subscribed) return;
+    subscribed = false;
+    off();
+    dropListeners -= 1;
+    if (dropListeners > 0) return;
+    try {
+      sendMessage(DROP_SUBSCRIPTION, { subscribed: false });
+    } catch {
+      // The host transport is gone, as when a test removes its mock host before it unmounts.
+      // Then there is no host to tell, and a cleanup must not throw.
+    }
+  };
+};
 
 /** React hook: the most recently dropped item (or `null`). */
 export const useDroppedItem = (): DroppedItem | null => {

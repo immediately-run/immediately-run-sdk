@@ -57,9 +57,47 @@ describe('onItemDrop', () => {
       return () => {};
     });
     const seen: unknown[] = [];
-    onItemDrop((d) => seen.push(d));
+    const off = onItemDrop((d) => seen.push(d));
     expect(mockAddListener).toHaveBeenCalledWith('dropped-item', expect.any(Function));
     captured?.({ item, from: 'panel.files', position: { x: 10, y: 20 } });
     expect(seen).toEqual([{ item, from: 'panel.files', position: { x: 10, y: 20 } }]);
+    off();
+  });
+
+  // IR-179: the host delivers only to an app that said it takes drops.
+  it('tells the host once when the first listener is added, and once when the last one goes', () => {
+    const dispose = jest.fn();
+    mockAddListener.mockReturnValue(dispose);
+    const offFirst = onItemDrop(() => {});
+    const offSecond = onItemDrop(() => {});
+    expect(mockSend.mock.calls).toEqual([['drop-subscription', { subscribed: true }]]);
+
+    mockSend.mockClear();
+    offFirst();
+    offFirst(); // twice counts once: the second listener is still there
+    expect(mockSend).not.toHaveBeenCalled();
+    offSecond();
+    offSecond();
+    expect(mockSend.mock.calls).toEqual([['drop-subscription', { subscribed: false }]]);
+    expect(dispose).toHaveBeenCalledTimes(2);
+
+    mockSend.mockClear();
+    onItemDrop(() => {})();
+    expect(mockSend.mock.calls.map(([, m]) => m)).toEqual([{ subscribed: true }, { subscribed: false }]);
+  });
+
+  it('unsubscribing with the host transport gone does not throw, and a later app opts in afresh', () => {
+    const dispose = jest.fn();
+    mockAddListener.mockReturnValue(dispose);
+    const off = onItemDrop(() => {});
+    mockSend.mockImplementation(() => {
+      throw new Error('immediately.run: no host transport');
+    });
+    expect(off).not.toThrow();
+    expect(dispose).toHaveBeenCalledTimes(1);
+
+    mockSend.mockReset();
+    onItemDrop(() => {})();
+    expect(mockSend.mock.calls.map(([, m]) => m)).toEqual([{ subscribed: true }, { subscribed: false }]);
   });
 });
