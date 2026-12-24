@@ -29,7 +29,7 @@ site-main's build (R3-15) ingests each covered version's `integrity.json` from
 ## How it's maintained
 
 - **New release:** `build-selfhost.mjs` produces the current version's manifest;
-  CI runs `sync-repo-integrity.mjs` to copy it here, commits `[skip ci]`, and tags
+  CI runs `release-trust-root.mjs` to copy it here, commit it `[skip ci]`, and tag
   `v<version>`.
 - **Backfill (floor..current):** `backfill-all-integrity.mjs <floor>` populates a
   manifest for every published version at or above the floor (`0.2.8`). Versions
