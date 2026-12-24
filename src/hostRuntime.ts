@@ -23,6 +23,10 @@ export interface ImmediatelyRunGlobal {
    *  Absent for a standalone app, in local dev, or on a host that doesn't report
    *  it. Descriptive only — it grants nothing. */
   region?: string;
+  /** Hear which of this app's own files just changed, as paths from the app's root with a
+   *  leading slash: the edits the sandbox rebuilds for. Returns an unsubscribe. Absent on an
+   *  older sandbox and in local dev, where nothing is announced. */
+  onFilesChanged?: (listener: (paths: string[]) => void) => () => void;
 }
 
 /**

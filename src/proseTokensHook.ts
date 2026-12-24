@@ -2,9 +2,10 @@
 // lookup resolves for a routed Markdown file, and re-read it when the file, or a marker on
 // the walked path, changes. The parse and the lookup are pure, in `proseTokens.ts`.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { openAppFs, type MountFs } from './fs';
+import { getHostRuntime } from './hostRuntime';
 import {
   affectsTokenLookup,
   dirOfFile,
@@ -101,11 +102,22 @@ export function useProseTokens(filename: string | undefined): ProseTokenBlocks |
   const [loaded, setLoaded] = useState<Loaded & { key: string | null }>({ blocks: null, watch: null, key: null });
 
   // One read per (directory, change). A result that lands after unmount, or after a newer
-  // read has started, is dropped.
+  // read has started, is dropped. `boot` renders in StrictMode, which runs this effect twice
+  // on mount: the second run takes over the read in flight, so its warnings appear once.
+  const inFlight = useRef<{ startDir: string; change: number; result: Promise<Loaded> } | null>(null);
   useEffect(() => {
     if (startDir === null) return;
     let live = true;
-    loadTokens(openAppFs(), startDir).then(
+    let read = inFlight.current;
+    if (read === null || read.startDir !== startDir || read.change !== change) {
+      const started = { startDir, change, result: loadTokens(openAppFs(), startDir) };
+      const settled = () => {
+        if (inFlight.current === started) inFlight.current = null;
+      };
+      started.result.then(settled, settled);
+      inFlight.current = read = started;
+    }
+    read.result.then(
       (result) => {
         if (live) setLoaded({ ...result, key: startDir });
       },
@@ -123,8 +135,10 @@ export function useProseTokens(filename: string | undefined): ProseTokenBlocks |
   const watchedPath = loaded.key === startDir ? loaded.watch : null;
   useEffect(() => {
     if (startDir === null) return;
-    return openAppFs().onChange((paths) => {
-      if (paths.some((p) => affectsTokenLookup(p, startDir, watchedPath))) setChange((n) => n + 1);
+    // Not `openAppFs().onChange`: that is the `editor:read` channel, which a page in the
+    // stage does not receive.
+    return getHostRuntime()?.onFilesChanged?.((paths) => {
+      if (paths.some((p) => affectsTokenLookup(p.replace(/^\/+/, ''), startDir, watchedPath))) setChange((n) => n + 1);
     });
   }, [startDir, watchedPath]);
 

@@ -29,8 +29,8 @@ jest.mock('../hostTransport', () => ({
 }));
 jest.mock('../sandboxUtils', () => ({ protocolRequest: jest.fn() }));
 
-// The app's working tree, in memory: repo-relative path → text. `onChange` is driven by
-// `changeFs` exactly as the host's working-tree push would reach `openAppFs().onChange`.
+// The app's own files, in memory: repo-relative path → text. `changeFs` announces an edit the
+// way the sandbox does, on the discovery global.
 const files: Record<string, string> = {};
 const fsListeners = new Set<(paths: string[]) => void>();
 const failing = new Set<string>();
@@ -48,10 +48,6 @@ jest.mock('../fs', () => ({
       if (vanishing.has(path)) throw notFound();
       if (!(path in files)) throw notFound();
       return files[path];
-    },
-    onChange: (cb: (paths: string[]) => void) => {
-      fsListeners.add(cb);
-      return () => fsListeners.delete(cb);
     },
   }),
 }));
@@ -74,6 +70,13 @@ const push = (theme: 'light' | 'dark') =>
 
 beforeEach(() => {
   jest.resetModules();
+  fsListeners.clear();
+  (globalThis as { __immediatelyRun__?: unknown }).__immediatelyRun__ = {
+    onFilesChanged: (listener: (paths: string[]) => void) => {
+      fsListeners.add(listener);
+      return () => fsListeners.delete(listener);
+    },
+  };
   for (const k of Object.keys(listeners)) delete listeners[k];
   act = require('react').act;
   createRoot = require('react-dom/client').createRoot;
@@ -81,7 +84,6 @@ beforeEach(() => {
   styles = require('../proseStyles');
   document.head.innerHTML = '';
   for (const k of Object.keys(files)) delete files[k];
-  fsListeners.clear();
   failing.clear();
   vanishing.clear();
 });
@@ -94,7 +96,7 @@ const settle = () =>
 
 const changeFs = async (path: string, text: string) => {
   files[path] = text;
-  act(() => fsListeners.forEach((l) => l([path])));
+  act(() => fsListeners.forEach((l) => l([`/${path}`])));
   await settle();
 };
 
