@@ -109,7 +109,13 @@ export const onItemDrop = (listener: (d: DroppedItem) => void): (() => void) => 
     subscribed = false;
     off();
     dropListeners -= 1;
-    if (dropListeners === 0) sendMessage(DROP_SUBSCRIPTION, { subscribed: false });
+    if (dropListeners > 0) return;
+    try {
+      sendMessage(DROP_SUBSCRIPTION, { subscribed: false });
+    } catch {
+      // The host transport is gone, as when a test removes its mock host before it unmounts.
+      // Then there is no host to tell, and a cleanup must not throw.
+    }
   };
 };
 

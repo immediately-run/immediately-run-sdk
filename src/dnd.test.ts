@@ -85,4 +85,19 @@ describe('onItemDrop', () => {
     onItemDrop(() => {})();
     expect(mockSend.mock.calls.map(([, m]) => m)).toEqual([{ subscribed: true }, { subscribed: false }]);
   });
+
+  it('unsubscribing with the host transport gone does not throw, and a later app opts in afresh', () => {
+    const dispose = jest.fn();
+    mockAddListener.mockReturnValue(dispose);
+    const off = onItemDrop(() => {});
+    mockSend.mockImplementation(() => {
+      throw new Error('immediately.run: no host transport');
+    });
+    expect(off).not.toThrow();
+    expect(dispose).toHaveBeenCalledTimes(1);
+
+    mockSend.mockReset();
+    onItemDrop(() => {})();
+    expect(mockSend.mock.calls.map(([, m]) => m)).toEqual([{ subscribed: true }, { subscribed: false }]);
+  });
 });
