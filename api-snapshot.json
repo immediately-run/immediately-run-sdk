@@ -99,7 +99,7 @@
   "auth": {
     "AuthState": "interface(status, user)",
     "AuthStatus": "union('signed-in'|'signed-out'|'unknown')",
-    "SandboxUser": "interface(login)",
+    "SandboxUser": "interface(login, name?, provider?)",
     "getAuthState": "fn(0..0)",
     "onAuthChange": "fn(1..1)",
     "useAuth": "fn(0..0)"
@@ -792,7 +792,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.101.0\")",
+    "SDK_VERSION": "const(\"0.102.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -805,7 +805,7 @@
     "SandboxFsPort": "interface(promises?, readFile?)",
     "SandboxMount": "interface(bundle?, id?, mode?, name?, path, readerCanEdit?, rules?, type)",
     "SandboxMountBundle": "interface(at?, diagnostics?, kind?, layout?)",
-    "SandboxUser": "interface(login)",
+    "SandboxUser": "interface(login, name?, provider?)",
     "ScrollRestoration": "fn(0..1)",
     "ScrollRestorationProps": "interface(scroller?)",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
@@ -1486,7 +1486,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.101.0\")",
+    "SDK_VERSION": "const(\"0.102.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1699,7 +1699,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.101.0\")"
+    "SDK_VERSION": "const(\"0.102.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
