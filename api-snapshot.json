@@ -507,7 +507,7 @@
     "DeclineInviteError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'unknown'|'unsupported-scheme')",
     "DeleteSpaceError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'unknown'|'unsupported-scheme')",
     "GetSpaceMembersError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'unknown'|'unsupported-scheme')",
-    "GrantRecord": "interface(appKey, mode, mountId, name?, spaceId, subtree?)",
+    "GrantRecord": "interface(appKey, mode, mountId, name?, rules?, spaceId, subtree?)",
     "Invite": "interface(avatarUrl?, invitedAt?, invitedBy, login?, name?, owner, role, spaceId, uid)",
     "InviteToSpaceError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'quota-exceeded'|'unknown'|'unsupported-scheme')",
     "LeaveSpaceError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'owner-lockout'|'unknown'|'unsupported-scheme')",
@@ -669,7 +669,7 @@
     "ForwardedMarker": "interface(at, attrs?, name)",
     "FsChange": "interface(epoch, mount?, paths)",
     "FsError": "interface(code)",
-    "GrantRecord": "interface(appKey, mode, mountId, name?, spaceId, subtree?)",
+    "GrantRecord": "interface(appKey, mode, mountId, name?, rules?, spaceId, subtree?)",
     "HOST_CONTEXT_OVERFLOW_CODE": "const(\"context-too-large\")",
     "HeadingAnchor": "fn(1..1)",
     "HeadingSummary": "interface(depth, id, text)",
@@ -792,7 +792,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.100.0\")",
+    "SDK_VERSION": "const(\"0.101.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1252,7 +1252,7 @@
     "BundleLayout": "interface(layoutFrom?, recordSets, tree?, version)",
     "ConvertSpaceToSharedError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'unknown'|'unsupported-scheme')",
     "DeleteSpaceError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'unknown'|'unsupported-scheme')",
-    "GrantRecord": "interface(appKey, mode, mountId, name?, spaceId, subtree?)",
+    "GrantRecord": "interface(appKey, mode, mountId, name?, rules?, spaceId, subtree?)",
     "Invite": "interface(avatarUrl?, invitedAt?, invitedBy, login?, name?, owner, role, spaceId, uid)",
     "LeaveSpaceError": "union('auth-required'|'cancelled'|'forbidden'|'not-found'|'owner-lockout'|'unknown'|'unsupported-scheme')",
     "Member": "interface(avatarUrl?, grantee, login?, principal, role)",
@@ -1486,7 +1486,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.100.0\")",
+    "SDK_VERSION": "const(\"0.101.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1699,7 +1699,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.100.0\")"
+    "SDK_VERSION": "const(\"0.101.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
