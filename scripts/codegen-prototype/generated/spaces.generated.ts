@@ -57,7 +57,11 @@ export interface GrantRecord {
   spaceId: string;
   /** Universal mount id (§3.5). */
   mountId: string;
+  /** Everything the grant allows: one subtree and mode per rule, at least one. `/` is the whole space. Absent from a host that does not send it; `subtree` and `mode` are then the one rule. */
+  rules?: ({ subtree: string; mode: 'ro' | 'rw' })[];
+  /** A copy of the first rule's subtree. Read `rules` to know all that the app may do. */
   subtree?: string;
+  /** A copy of the first rule's mode. Read `rules` to know all that the app may do. */
   mode: 'ro' | 'rw';
   name?: string;
 }
