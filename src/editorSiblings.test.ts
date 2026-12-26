@@ -1,6 +1,6 @@
 // The four requests for a copy next to the open file, against what the host answers.
 //
-// `__fixtures__/siblingFiles.json` was recorded in site-main from the real gate and dispatcher,
+// `test/fixtures/siblingFiles.json` was recorded in site-main from the real gate and dispatcher,
 // and is a copy of the file of that name there (a5a3ccd7). Copy it again when it changes.
 //
 // Only the transport is replaced, so the deadline that turns a lost reply into an error is real.
@@ -31,7 +31,7 @@ interface Exchange {
   reply: 'lost' | { ok: true; data: unknown } | { ok: false; code: string; message: string; limitBytes?: number };
 }
 const SCENARIOS = Object.entries(
-  JSON.parse(readFileSync(join(__dirname, '__fixtures__/siblingFiles.json'), 'utf8')) as Record<string, Exchange[]>,
+  JSON.parse(readFileSync(join(__dirname, '../test/fixtures/siblingFiles.json'), 'utf8')) as Record<string, Exchange[]>,
 );
 
 const PREPARED: PreparedSibling = { operation: 'operation-1', source: 'source-1', limitBytes: 100 };
