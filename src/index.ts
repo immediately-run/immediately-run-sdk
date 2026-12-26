@@ -57,6 +57,7 @@ export * from './onFsChange';
 export * from './fs';
 export * from './debug';
 export * from './tasks';
+export * from './job';
 export * from './launch';
 export * from './runtime';
 export * from './irMarkers';

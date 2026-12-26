@@ -294,3 +294,103 @@ describe('registration polls for the input (request-task-input)', () => {
     expect(tasks.getTaskInput()).toBe(withMap);
   });
 });
+
+// The non-React way to await the input (`runJob` is built on it).
+describe('onTaskInput', () => {
+  const load = (installed: boolean): { tasks: TasksMod; host: MockHost } => {
+    let tasks!: TasksMod;
+    let host!: MockHost;
+    jest.isolateModules(() => {
+      const { createMockHost } = require('./testing') as typeof import('./testing');
+      host = createMockHost();
+      if (installed) host.install();
+      tasks = require('./tasks');
+    });
+    return { tasks, host };
+  };
+  const pick = { type: 'task-input', task: 'pick-file', params: { a: 1 } };
+
+  it('announces an input that arrives later, not its repeats, and then a changed one', () => {
+    const { tasks, host } = load(true);
+    const seen = jest.fn();
+    tasks.onTaskInput(seen);
+    expect(seen).not.toHaveBeenCalled();
+    host.emit(pick);
+    host.emit(pick);
+    expect(seen.mock.calls).toEqual([[{ task: 'pick-file', params: { a: 1 } }]]);
+    host.emit({ ...pick, params: { a: 2 } });
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('replays the current input to a new subscriber, once', () => {
+    const { tasks, host } = load(true);
+    host.emit(pick);
+    const seen = jest.fn();
+    tasks.onTaskInput(seen);
+    expect(seen.mock.calls).toEqual([[{ task: 'pick-file', params: { a: 1 } }]]);
+  });
+
+  it('unsubscribing stops that subscription only, even for the same function', () => {
+    const { tasks, host } = load(true);
+    const seen = jest.fn();
+    const off = tasks.onTaskInput(seen);
+    tasks.onTaskInput(seen);
+    off();
+    host.emit(pick);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces once when the host answers the poll while subscribing', () => {
+    const { tasks, host } = load(false); // so the poll goes out from onTaskInput itself
+    host.transport.sendMessage = () => host.emit(pick);
+    host.install();
+    const seen = jest.fn();
+    tasks.onTaskInput(seen);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('a listener added while an input is being announced hears it once', () => {
+    const { tasks, host } = load(true);
+    const inner = jest.fn();
+    tasks.onTaskInput(() => void tasks.onTaskInput(inner));
+    host.emit(pick);
+    expect(inner).toHaveBeenCalledTimes(1);
+  });
+
+  it('a listener removed while an input is being announced does not hear it', () => {
+    const { tasks, host } = load(true);
+    const second = jest.fn();
+    let off!: () => void;
+    tasks.onTaskInput(() => off());
+    off = tasks.onTaskInput(second);
+    host.emit(pick);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('a throwing listener is reported and the rest still hear the input, live or replayed', () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { tasks, host } = load(true);
+      const bad = () => {
+        throw new Error('bad listener');
+      };
+      const seen = jest.fn();
+      tasks.onTaskInput(bad);
+      tasks.onTaskInput(seen);
+      host.emit(pick);
+      expect(seen).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(() => tasks.onTaskInput(bad)).not.toThrow();
+      expect(error).toHaveBeenCalledTimes(2);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('off-host it neither throws nor calls the listener', () => {
+    const { tasks } = load(false);
+    const seen = jest.fn();
+    expect(() => tasks.onTaskInput(seen)()).not.toThrow();
+    expect(seen).not.toHaveBeenCalled();
+  });
+});
