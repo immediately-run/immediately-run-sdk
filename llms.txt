@@ -1,6 +1,6 @@
 # @immediately-run/sdk
 
-> Runtime SDK for code executing inside an immediately.run sandbox. (v0.99.1)
+> Runtime SDK for code executing inside an immediately.run sandbox. (v0.101.0)
 
 Runtime SDK imported by code running inside an immediately.run sandboxed iframe. Every export below is importable from the package root `@immediately-run/sdk` or from its per-module subpath shown in the heading (e.g. `@immediately-run/sdk/auth`). `react`/`react-dom` (v19+) are peer dependencies the host provides. All platform interaction goes through this SDK.
 
@@ -669,8 +669,8 @@ Import: `@immediately-run/sdk/irMarkers`
 - `ForwardedMarker` (interface) — A marker forwarded across the origin boundary (§3.2): a name, the sandbox-side `performance.now()` timestamp, and the optional attribute payload.
 - `IR_MARKERS` (const) — Each `ir.*` marker name → the attribute keys its payload may carry (the §3 table).
 - `IrMarkerName` (type) — A canonical `ir.*` load-profiling marker name (a key of IR_MARKERS).
-- `isAllowedMarkerName` (function) — Is `name` an accepted marker name — a defined top-level marker OR a recognized per-module/per-dep sub-mark?
-- `isIrMarkerName` (function) — Is `name` a defined top-level `ir.*` marker (not a sub-mark)?
+- `isAllowedMarkerName` (function) — Is `name` an accepted marker name?
+- `isIrMarkerName` (function) — Is `name` a defined `ir.*` marker?
 - `resolveInteractive` (function) — `ir.interactive = max(rootRenderCommit, reportReady)` (LP2-3).
 - `validateMarker` (function) — The LP-5 vocabulary allowlist (pure).
 
@@ -999,7 +999,7 @@ Every request-kind wrapper above also exposes `.try(...)` → `Promise<{ ok: tru
 | function | catalog name | capability | kind | params | yields → returns |
 |---|---|---|---|---|---|
 | `contribute` | `contribute:run` | `contribute:any` | stream | commitMessage, mode, branchName, transcriptRequested, forceUpdateBranch, refreshFirst, resume | `ContributionEvent → ContributionResult` |
-| `chat` | `llm:chat` | `llm:chat` | stream | messages, tools, responseFormat, maxTokens, modelHint | `ChatDelta → ChatResult` |
+| `chat` | `llm:chat` | `llm:chat` | stream | messages, tools, responseFormat, maxTokens, modelHint, model, thinking | `ChatDelta → ChatResult` |
 
 ---
 _Generated from the typed API by `scripts/gen-llms.mjs`._
