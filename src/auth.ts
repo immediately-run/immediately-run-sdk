@@ -22,8 +22,27 @@ export type AuthStatus = 'unknown' | 'signed-in' | 'signed-out';
  * frames receive it via their region binding.
  */
 export interface SandboxUser {
-  /** GitHub login (handle) of the signed-in user. */
+  /**
+   * GitHub login (handle) of the signed-in user, or `''` for someone who signed in
+   * another way (Google, Apple) and so has none. Test it before you use it: an empty
+   * login does NOT mean signed out.
+   */
   login: string;
+  /**
+   * How the user signed in this session: `'github'`, `'google'` or `'apple'`; more may
+   * be added. Absent on a host that predates the field.
+   */
+  provider?: string;
+  /**
+   * What to call the user on screen: the GitHub login, or the name on their Google
+   * account. Absent when it is not known (always, for Apple), so be ready to ask.
+   *
+   * Two people can share a name, and one person can change theirs. Do not use it as a
+   * key for stored data or to decide what someone may do.
+   *
+   * The host never sends an email address.
+   */
+  name?: string;
 }
 
 /**

@@ -27,7 +27,8 @@ also reachable via subpaths (`@immediately-run/sdk/boot`, `@immediately-run/sdk/
   frontmatter; `useAllMetadata()` returns the raw reactive map. All take an optional
   type parameter for typed frontmatter access.
 - `getAuthState`, `onAuthChange`, `useAuth` (`auth`) — read or subscribe to the user's
-  login / account state (`{ status, user: { login } }`). Poll with `getAuthState()`,
+  login / account state (`{ status, user: { login, provider?, name? } }`). `login` is a
+  GitHub login, and `''` for someone who signed in with Google or Apple. Poll with `getAuthState()`,
   subscribe with `onAuthChange(listener)` (the listener is called immediately with the
   current state), or use the `useAuth()` React hook.
 - `getMounts`, `findMount`, `onMountsChange`, `useMounts`, `waitForMount` (`mounts`) —
