@@ -37,7 +37,8 @@ type EditorResult =
   // R3-853: a `too-large` refusal may carry the host's `limitBytes`.
   | { ok: false; code: string; message: string; limitBytes?: number };
 
-const editorRequest = async (method: string, arg: Record<string, unknown>): Promise<void> => {
+/** Send one request and return what the host answered with. */
+const editorQuery = async (method: string, arg: Record<string, unknown>): Promise<unknown> => {
   const res = (await protocolRequest(SCHEMES[PROTOCOL_EDITOR], method, [arg])) as EditorResult;
   try {
     throwOnRefusal(res, `editor ${method} failed`);
@@ -51,6 +52,12 @@ const editorRequest = async (method: string, arg: Record<string, unknown>): Prom
     if (typeof limit === 'number') (e as EditorWriteError).limitBytes = limit;
     throw e;
   }
+  return res.data;
+};
+
+/** For the requests whose answer says no more than that it was done. */
+const editorRequest = async (method: string, arg: Record<string, unknown>): Promise<void> => {
+  await editorQuery(method, arg);
 };
 
 /** Where in a file to land when opening it (R3-388). 1-indexed `line`, matching every
@@ -301,3 +308,172 @@ export const renameEntry = (from: string, to: string): Promise<void> => editorRe
  *  `err.limitBytes` (R3-853: the host names the limit; absent on an older host).
  *  The bytes are transferred (zero-copy). */
 export const uploadFile = (path: string, bytes: Uint8Array): Promise<void> => editorRequest('upload', { path, bytes });
+
+// ---------------------------------------------------------------------------
+// A copy next to the open file (EDITOR_TEXT_EDITING_SPEC §§5–6). For the editor app: it
+// needs `editor:document`, and the frame's own writable port on the working tree.
+//
+//   const prepared = await prepareSibling('/locales/en.json'); // rejects if it cannot be done
+//   const created = await createSibling(prepared, 'fr.json', bytes);
+//   await openSibling(prepared); // later, and only if the user asks for it
+//
+// A LOST REPLY IS NOT A FAILURE: the host may have made the file. So each of these rejects
+// with `unknown` unless the host's answer proves something, and that covers no answer in time,
+// an answer that makes no sense, and a code that isn't listed for the request. After an
+// `unknown` from `createSibling`, ask `siblingOutcome`. Nothing here repeats a request, and
+// nothing falls back to `uploadFile`, `createFile` or `setActiveFile`, which overwrite, or
+// switch files without looking.
+// ---------------------------------------------------------------------------
+
+/** One operation that the host is ready for. It can create one file, once. */
+export interface PreparedSibling {
+  /** The host's id for the operation. */
+  operation: string;
+  /** The host's name for the open file, in this session. */
+  source: string;
+  /** The most bytes that the new file may have. */
+  limitBytes: number;
+}
+
+/** The file that an operation created. */
+export interface CreatedSibling {
+  operation: string;
+  /** Its path in the working tree, with a leading slash. */
+  path: string;
+  /** Tells this file from a later one at the same path. */
+  entry: string;
+}
+
+/** An error from {@link prepareSibling}, {@link createSibling}, {@link siblingOutcome} or
+ *  {@link openSibling}, carrying a machine-readable `.code`. It is a plain `Error` with `.code`
+ *  assigned, never a distinct class. Unlike the other errors of this module, it never carries
+ *  a code that isn't listed here: that becomes `unknown`.
+ */
+export interface EditorSiblingError extends Error {
+  /** On `too-large`: the host's limit. */
+  limitBytes?: number;
+  code:
+    | 'exists' // something has the name already; it was not touched
+    | 'invalid-name' // not one file name, or one that the host or git refuses
+    | 'too-large' // more than `limitBytes`
+    | 'forbidden' // the frame lacks `editor:document` or its port on the working tree
+    | 'read-only' // the working tree cannot be written to
+    | 'unsupported' // this host, or this working tree, cannot create a file safely: hide the command
+    | 'stale' // the source isn't the open file any more, or the session has changed
+    | 'conflict' // the operation was used before, for another name or other bytes. Says nothing of that file
+    | 'not-found' // prepare: no such source. open: the copy is gone, or another file has its path
+    | 'failed' // the storage refused, on a full disk for one: nothing was created
+    | 'invalid-params' // the request was malformed
+    | 'no-target' // there is no host editor session
+    | 'unknown'; // nothing is proven, in either direction
+}
+
+type SiblingCode = EditorSiblingError['code'];
+
+/** What the host says before it looks at an operation. */
+const NOT_ASKED: readonly SiblingCode[] = ['forbidden', 'invalid-params', 'no-target', 'unsupported'];
+
+const siblingError = (method: string, code: SiblingCode, detail: string): EditorSiblingError =>
+  Object.assign(new Error(`editor ${method}: ${code} (${detail})`), { code });
+
+/**
+ * Ask, and let through only what the answer proves.
+ *
+ * @param proves the refusals that mean something for this request; any other is `unknown`
+ * @param read the answer as the caller needs it, or null if it isn't one
+ */
+const siblingRequest = async <T>(
+  method: string,
+  arg: Record<string, unknown>,
+  proves: readonly SiblingCode[],
+  read: (data: Record<string, unknown>) => T | null,
+): Promise<T> => {
+  let data: unknown;
+  try {
+    data = await editorQuery(method, arg);
+  } catch (e) {
+    const code = (e as Partial<CodedRefusalError> | null)?.code;
+    // A host from before these requests. It is asked with prepareSibling first.
+    if (code === 'unknown-method' && method === 'prepareSibling') throw siblingError(method, 'unsupported', code);
+    if (proves.some((known) => known === code)) throw e;
+    throw siblingError(method, 'unknown', code ?? 'no answer');
+  }
+  const answer = data && typeof data === 'object' ? read(data as Record<string, unknown>) : null;
+  if (answer === null) throw siblingError(method, 'unknown', 'malformed answer');
+  return answer;
+};
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+const readPrepared = ({ operation, source, limitBytes }: Record<string, unknown>): PreparedSibling | null =>
+  isId(operation) && isId(source) && Number.isSafeInteger(limitBytes)
+    ? { operation, source, limitBytes: limitBytes as number }
+    : null;
+
+/** An answer about another operation proves nothing about this one. */
+const readCreated =
+  (asked: string) =>
+  ({ operation, path, entry }: Record<string, unknown>): CreatedSibling | null =>
+    operation === asked && isId(path) && isId(entry) ? { operation: asked, path, entry } : null;
+
+/**
+ * Ask whether a file can be created next to `path`, the file that is open in the editor, and
+ * get an operation for it. Creates nothing.
+ *
+ * This is also how to find out if the command is available. `unsupported` is the answer of a
+ * host that predates it and of a working tree that cannot promise not to overwrite. Rejects
+ * with an {@link EditorSiblingError}.
+ */
+export const prepareSibling = (path: string): Promise<PreparedSibling> =>
+  siblingRequest('prepareSibling', { path }, [...NOT_ASKED, 'read-only', 'stale', 'not-found'], readPrepared);
+
+/**
+ * Create a file called `name`, with `bytes` in it, in the folder of the source. It is one step:
+ * the file is there with all its contents or not at all, and an existing one is never touched.
+ * The editor stays on the source.
+ *
+ * Rejects with an {@link EditorSiblingError}. After `unknown` the file may exist: ask
+ * {@link siblingOutcome}. After any other code this request created nothing. Don't send the same
+ * operation again to find out what became of it, because the answer is then about the second
+ * request.
+ */
+export const createSibling = (prepared: PreparedSibling, name: string, bytes: Uint8Array): Promise<CreatedSibling> =>
+  siblingRequest(
+    'createSibling',
+    { operation: prepared.operation, source: prepared.source, name, bytes },
+    [...NOT_ASKED, 'exists', 'invalid-name', 'too-large', 'read-only', 'stale', 'conflict', 'failed'],
+    readCreated(prepared.operation),
+  );
+
+/**
+ * What became of an operation whose reply was lost. Never creates anything.
+ *
+ * Resolves with the file if the operation created it. Rejects with `exists`, `invalid-name`,
+ * `read-only`, `stale` or `failed` if it was refused for that, so that there is no file, and
+ * with `unknown` otherwise. That includes a host that will not answer the question, with
+ * `forbidden` for one: it says nothing about the operation.
+ */
+export const siblingOutcome = ({ operation }: Pick<PreparedSibling, 'operation'>): Promise<CreatedSibling> =>
+  siblingRequest(
+    'siblingOutcome',
+    { operation },
+    ['exists', 'invalid-name', 'read-only', 'stale', 'failed'],
+    readCreated(operation),
+  );
+
+/**
+ * Switch the editor to the file that the operation created. The host does it only if the same
+ * source is still the open file (`stale`), and that very file is still at its path
+ * (`not-found`). It doesn't look at the source's text: save that first.
+ *
+ * Rejects with an {@link EditorSiblingError}. After `unknown` the host may have switched, or may
+ * still do so. Don't use {@link setActiveFile} instead.
+ */
+export const openSibling = async ({
+  operation,
+  source,
+}: Pick<PreparedSibling, 'operation' | 'source'>): Promise<void> => {
+  await siblingRequest('openSibling', { operation, source }, [...NOT_ASKED, 'stale', 'not-found'], ({ ok }) =>
+    ok === true ? true : null,
+  );
+};

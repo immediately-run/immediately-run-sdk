@@ -1,0 +1,686 @@
+{
+  "created, then opened": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "path": "/locales/fr.json",
+          "entry": "entry-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "openSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "ok": true
+        }
+      }
+    }
+  ],
+  "exists": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "de.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "exists",
+        "message": "editor createSibling: exists"
+      }
+    }
+  ],
+  "invalid name": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "../fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "invalid-name",
+        "message": "editor createSibling: invalid-name"
+      }
+    }
+  ],
+  "too large": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "26214401 bytes"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "too-large",
+        "message": "editor createSibling: too-large",
+        "limitBytes": 26214400
+      }
+    }
+  ],
+  "denied: read-only": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "read-only",
+        "message": "editor createSibling: read-only"
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "read-only",
+        "message": "editor prepareSibling: read-only"
+      }
+    }
+  ],
+  "denied: no working tree": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "forbidden",
+        "message": "editor prepareSibling: forbidden"
+      }
+    }
+  ],
+  "stale source": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "stale",
+        "message": "editor createSibling: stale"
+      }
+    }
+  ],
+  "the reply was lost, and the copy was made": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": "lost"
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "siblingOutcome",
+        "params": [
+          {
+            "operation": "operation-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "path": "/locales/fr.json",
+          "entry": "entry-1"
+        }
+      }
+    }
+  ],
+  "unknown: the host does not have the operation": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "siblingOutcome",
+        "params": [
+          {
+            "operation": "operation-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "unknown",
+        "message": "editor siblingOutcome: unknown"
+      }
+    }
+  ],
+  "failed: the disk is full, and nothing was created": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "failed",
+        "message": "editor createSibling: failed"
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "siblingOutcome",
+        "params": [
+          {
+            "operation": "operation-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "failed",
+        "message": "editor siblingOutcome: failed"
+      }
+    }
+  ],
+  "the operation was used for something else": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "path": "/locales/fr.json",
+          "entry": "entry-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "other"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "conflict",
+        "message": "editor createSibling: conflict"
+      }
+    }
+  ],
+  "not opened: another file has its name": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "path": "/locales/fr.json",
+          "entry": "entry-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "openSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "not-found",
+        "message": "editor openSibling: not-found"
+      }
+    }
+  ],
+  "not opened: another file is open": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "source": "source-1",
+          "limitBytes": 26214400
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "createSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1",
+            "name": "fr.json",
+            "bytes": {
+              "utf8": "{\"hello\":\"Hello!\"}"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "operation": "operation-1",
+          "path": "/locales/fr.json",
+          "entry": "entry-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "openSibling",
+        "params": [
+          {
+            "operation": "operation-1",
+            "source": "source-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "stale",
+        "message": "editor openSibling: stale"
+      }
+    }
+  ],
+  "unsupported": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "unsupported",
+        "message": "editor prepareSibling: unsupported"
+      }
+    }
+  ],
+  "a host from before this protocol": [
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": false,
+        "code": "unknown-method",
+        "message": "no such method 'protocol-editor.prepareSibling'"
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "setActive",
+        "params": [
+          {
+            "path": "/locales/en.json"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
+          "ok": true
+        }
+      }
+    }
+  ]
+}
