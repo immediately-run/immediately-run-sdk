@@ -24,7 +24,10 @@ export interface OpenPeerRoomOptions<M> extends PeerRoomOptions<M> {
   maxPeers?: number;
   /** Whether the successor takes over when the hub is lost, or the room closes. Default `'close'`. */
   onHubLost?: 'close' | 'successor';
-  /** How long the others wait for a silent hub, from 10,000 to 120,000 ms. Default 30,000. */
+  /**
+   * Only with `'successor'`: how long the others wait for a silent hub before the named successor
+   * takes over, from 10,000 to 120,000 ms. Default 30,000. While nobody is named, they wait 90 seconds.
+   */
   hubWaitMs?: number;
 }
 

@@ -176,7 +176,7 @@ describe('a connection that drops', () => {
   });
 
   it('keeps its place for 30 seconds, and lets a known peer in later without the invite', async () => {
-    const { hub, a } = await three({ hubWaitMs: 120_000 });
+    const { hub, a } = await three();
     await net.disconnect(a);
     await net.advance(23_000);
     expect(see(hub, a.me)).toBeDefined();
@@ -188,7 +188,7 @@ describe('a connection that drops', () => {
   });
 
   it("ends with 'full' when others have taken the places meanwhile", async () => {
-    const hub = await net.open({ ...options, maxPeers: 2, hubWaitMs: 120_000 });
+    const hub = await net.open({ ...options, maxPeers: 2 });
     const a = await net.join(options);
     const seen = states(a);
     await net.disconnect(a);
@@ -264,7 +264,7 @@ describe('getting in', () => {
 
   it('refuses options that the platform would refuse', async () => {
     expect(await refusal(net.open({ ...options, maxPeers: 17 }))).toBe('invalid-params');
-    expect(await refusal(net.open({ ...options, hubWaitMs: 9999 }))).toBe('invalid-params');
+    expect(await refusal(net.open({ ...options, onHubLost: 'successor', hubWaitMs: 9999 }))).toBe('invalid-params');
     expect(await refusal(net.open({ ...options, version: NaN }))).toBe('invalid-params');
   });
 });
@@ -315,7 +315,7 @@ describe('removing', () => {
   });
 
   it('forgets everybody who is not there, so that nobody returns under an older id', async () => {
-    const { hub, a, b } = await three({ hubWaitMs: 90_000 });
+    const { hub, a, b } = await three();
     // The same person was here as `a` first, and is `b` now.
     await net.disconnect(a);
     await net.advance(31_000);
@@ -422,9 +422,40 @@ describe('the successor', () => {
     }
   });
 
+  it('makes the others less patient, for as long as it is named', async () => {
+    for (const how of ['disconnect', 'hide'] as const) {
+      net = createPeerRoomNetwork();
+      const { hub, a, b } = await three({ ...open, hubWaitMs: 15_000 });
+      const back = how === 'hide' ? 'show' : 'reconnect';
+      // In the lobby, the host sends an invite.
+      await net[how](hub);
+      await net.advance(60_000);
+      await net[back](hub);
+      await net.advance(2000);
+      expect([a.hub, b.hub, a.state, b.state]).toEqual([hub.me, hub.me, 'connected', 'connected']);
+
+      await hub.setSuccessor(a.me);
+      await hub.setSuccessor(null);
+      await net.settle();
+      await net[how](hub);
+      await net.advance(60_000);
+      expect(b.state).not.toBe('closed');
+      await net[back](hub);
+      await net.advance(2000);
+
+      await hub.setSuccessor(a.me);
+      await net.settle();
+      await net[how](hub);
+      await net.advance(25_000);
+      expect([a.hub, b.hub, b.state]).toEqual([a.me, a.me, 'connected']);
+    }
+  });
+
   it('is of no use in a room that closes with its hub', async () => {
     const { hub, a } = await three();
     expect(await refusal(hub.setSuccessor(a.me))).toBe('invalid-params');
+    net = createPeerRoomNetwork();
+    expect(await refusal(net.open({ ...options, hubWaitMs: 15_000 }))).toBe('invalid-params');
   });
 
   it('leaves calls that wait with a clear answer', async () => {
@@ -447,8 +478,8 @@ describe('losing the hub', () => {
     expect(seen).toEqual(['closed:hub-left']);
   });
 
-  it("waits hubWaitMs for a silent hub, then closes with 'close'", async () => {
-    const { hub, a } = await three({ hubWaitMs: 90_000 });
+  it("waits 90 seconds for a silent hub, then closes with 'close'", async () => {
+    const { hub, a } = await three();
     const seen = states(a);
     await net.crash(hub);
     await net.advance(87_000);
@@ -497,7 +528,7 @@ describe('losing the hub', () => {
   });
 
   it('takes everybody back when the hub was only asleep', async () => {
-    const { hub, a, b } = await three({ hubWaitMs: 90_000 });
+    const { hub, a, b } = await three();
     await net.disconnect(hub);
     await net.advance(20_000);
     await net.reconnect(hub);

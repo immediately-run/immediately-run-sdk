@@ -74,6 +74,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   killPages();
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -157,7 +158,7 @@ it('gives up joining on a signal, and can follow the same invite again', async (
 
 it('keeps the place for another try when the hub is lost, but not when the guest leaves', async () => {
   const hubPage = freshPage();
-  const hub = await hubPage.openPeerRoom({ ...options, hubWaitMs: 10_000 });
+  const hub = await hubPage.openPeerRoom(options);
   const link = await inviteOf(hub);
   const enter = () => otherTab(link, (guestPage) => ({ guestPage, joined: guestPage.joinPeerRoom(options) }));
 
@@ -165,15 +166,18 @@ it('keeps the place for another try when the hub is lost, but not when the guest
   (await leaver.joined).leave();
   expect(leaver.guestPage.getPeerInvite()).toBe('none');
 
+  // Only the clock of the room; the channel between the pages needs the rest.
+  jest.useFakeTimers({
+    now: Date.now(),
+    doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick'],
+  });
   const loser = enter();
   const room = await loser.joined;
   const heard: string[] = [];
   room.onState((state, why) => heard.push(why ?? state));
   // The hub's page dies, and time passes.
   channels[0].kill();
-  const start = Date.now();
-  let passed = 0;
-  jest.spyOn(Date, 'now').mockImplementation(() => start + (passed += 200));
+  jest.advanceTimersByTime(95_000);
   await until(() => heard.includes('hub-lost'));
   expect(loser.guestPage.getPeerInvite()).toBe('returning');
   // An invite to another room comes first, and leaves with that room only.

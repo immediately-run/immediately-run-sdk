@@ -29,6 +29,8 @@ const TAKEOVER_MS = 30_000;
 const ANSWER_MS = 10_000;
 /** A room whose hub has been away for this long is over. */
 export const ROOM_OVER_MS = 10 * 60_000;
+/** Guests wait this long for a silent hub while nobody is named to take over. */
+const NOBODY_NAMED_MS = 90_000;
 /** A longer gap between ticks means that this page was asleep, not that the others were silent. */
 const ASLEEP_MS = 3000;
 const MAX_BYTES: Record<PeerLane, number> = { reliable: 256 * 1024, fast: 16 * 1024 };
@@ -135,6 +137,9 @@ export const localToken = (): string =>
 /** The first roster of a new room. Throws on options that the platform would refuse. */
 export function firstRoster(options: OpenPeerRoomOptions<unknown>, me: PeerId, secret: string): LocalRoster {
   const { version, maxPeers = 8, onHubLost = 'close', hubWaitMs = 30_000 } = options;
+  if (onHubLost === 'close' && options.hubWaitMs !== undefined) {
+    throw invalid("hubWaitMs needs a room with onHubLost 'successor'");
+  }
   const within = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low && value <= high;
   if (!Number.isInteger(maxPeers) || !within(maxPeers, 2, 16)) throw invalid('maxPeers must be from 2 to 16');
   if (!within(hubWaitMs, 10_000, 120_000)) throw invalid('hubWaitMs must be from 10,000 to 120,000');
@@ -170,6 +175,9 @@ export const release = (roster: LocalRoster): FrameBody => ({
 const invalid = (message: string) => new PeerRoomError('invalid-params', undefined, message);
 
 /** Refuses options that no room can work with. */
+/** While nobody is named, only the hub's return can save the room, so that takes more patience. */
+const hubWait = ({ successor, hubWaitMs }: LocalRoster): number => (successor ? hubWaitMs : NOBODY_NAMED_MS);
+
 export function checkPeerOptions(options: PeerRoomOptions<unknown>): void {
   if (!Number.isInteger(options.version)) throw invalid('version must be a whole number');
   if (typeof options.decode !== 'function') throw invalid('decode must be a function');
@@ -441,8 +449,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   }
 
   private patience(): number {
-    const { hubHidden, hubWaitMs } = this.need();
-    return hubHidden ? hubWaitMs : SILENCE_MS;
+    return this.need().hubHidden ? hubWait(this.need()) : SILENCE_MS;
   }
 
   /** Nobody counts the time in which it slept. Before anything else, or old news sets a wrong time. */
@@ -470,9 +477,9 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   }
 
   private tickReconnecting(now: number): void {
-    const { hubWaitMs, onHubLost, successor } = this.need();
+    const { onHubLost, successor } = this.need();
     const { service } = this.setup.bus;
-    const past = now - this.lostAt - hubWaitMs;
+    const past = now - this.lostAt - hubWait(this.need());
     if (service?.isOver()) this.close('ended');
     else if (successor === this.me && service?.isReleased() && service.mayClaim()) this.claim();
     else if (past < 0) this.knock();
@@ -664,7 +671,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       this.close('hub-left', new PeerRoomError('not-found', 'ended'));
     } else if (this.phase !== 'joining') {
       this.roster = roster;
-      this.lose(this.setup.clock.now() - roster.hubWaitMs);
+      this.lose(this.setup.clock.now() - hubWait(roster));
       if (roster.successor === this.me) this.claim();
     }
   }
