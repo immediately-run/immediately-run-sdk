@@ -110,6 +110,9 @@ export interface PeerRoom<M> {
    * Hub only: name the peer that takes over when the hub is lost. Send it the app's state first; it
    * arrives before the naming. Refused with `no-answer` when the peer does not confirm in 10 seconds,
    * and with `invalid-params` in a room that closes with its hub (`onHubLost`).
+   *
+   * The successor also takes over when the hub's page is closed or reloaded, and a hub that comes back is
+   * a guest. Without one, a hub that reloads is the hub again, but the app's state is gone.
    */
   setSuccessor(peer: PeerId | null): Promise<void>;
   /** Leave the room. When the hub leaves, its successor takes over or the room closes. */

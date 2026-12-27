@@ -31,6 +31,8 @@ const ANSWER_MS = 10_000;
 export const ROOM_OVER_MS = 10 * 60_000;
 /** Guests wait this long for a silent hub while nobody is named to take over. */
 const NOBODY_NAMED_MS = 90_000;
+/** How many former peers a room remembers, and how many removed ones. */
+const MAX_LISTED = 64;
 /** A longer gap between ticks means that this page was asleep, not that the others were silent. */
 const ASLEEP_MS = 3000;
 const MAX_BYTES: Record<PeerLane, number> = { reliable: 256 * 1024, fast: 16 * 1024 };
@@ -172,12 +174,18 @@ export const release = (roster: LocalRoster): FrameBody => ({
   },
 });
 
+/** The hub's page goes away, or starts anew without the app's state. The successor takes over, and the place is kept. */
+const handOver = (roster: LocalRoster): FrameBody => ({
+  kind: 'released',
+  roster: { ...roster, members: roster.members.map((m) => (m.id === roster.hub ? { ...m, away: true } : m)) },
+});
+
 const invalid = (message: string) => new PeerRoomError('invalid-params', undefined, message);
 
-/** Refuses options that no room can work with. */
 /** While nobody is named, only the hub's return can save the room, so that takes more patience. */
 const hubWait = ({ successor, hubWaitMs }: LocalRoster): number => (successor ? hubWaitMs : NOBODY_NAMED_MS);
 
+/** Refuses options that no room can work with. */
 export function checkPeerOptions(options: PeerRoomOptions<unknown>): void {
   if (!Number.isInteger(options.version)) throw invalid('version must be a whole number');
   if (typeof options.decode !== 'function') throw invalid('decode must be a function');
@@ -240,6 +248,8 @@ export interface LocalRoom<M> extends PeerRoom<M> {
   setHidden(hidden: boolean): void;
   /** The connection to the hub has failed, and not only fallen silent. */
   fail(): void;
+  /** The page goes away. A hub that has named a successor says so, whether it is closed or reloaded. */
+  goAway(): void;
   /** The page is gone, and says nothing. */
   vanish(): void;
 }
@@ -311,8 +321,12 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.stopClock = setup.clock.every(LOCAL_ROOM_TICK_MS, () => this.tick());
     if (opening) this.hold();
     // A hub that reloads asks first: somebody may have taken over in the meantime.
-    else if (this.isHub()) this.post({ kind: 'hold', hub: this.me, epoch: this.need().epoch });
-    else this.knock();
+    else if (this.isHub()) {
+      const roster = this.need();
+      this.post({ kind: 'hold', hub: this.me, epoch: roster.epoch });
+      // The app's state was in the page that is gone. The successor has a copy.
+      if (roster.successor) this.post(handOver(roster));
+    } else this.knock();
   }
 
   get closed(): boolean {
@@ -376,6 +390,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   remove = async (peer: PeerId): Promise<void> => {
     const roster = this.asHub();
     this.checkOther(peer);
+    if (roster.removed.length >= MAX_LISTED) throw new PeerRoomError('conflict', 'too-many');
     const guest = this.guests.get(peer);
     if (guest) this.post({ kind: 'end', why: 'removed', to: guest.page });
     this.forget(peer);
@@ -425,6 +440,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     if (!this.isHub() && this.isConnected()) this.lose(this.hubHeardAt);
   }
 
+  goAway(): void {
+    if (this.leads && this.need().successor) this.post(handOver(this.need()));
+  }
+
   vanish(): void {
     this.stop();
     this.phase = 'closed';
@@ -464,8 +483,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   }
 
   private tickJoining(now: number): void {
-    // Nobody claimed a newer place, so this page is still the hub.
-    if (this.isHub()) this.hold();
+    // Nobody claimed a newer place, so this page is still the hub. A successor gets some time for it.
+    if (this.isHub()) {
+      if (!this.need().successor || now - this.startedAt >= ANSWER_MS) this.hold();
+    }
     // The time that this page slept counts here: it is about what the user still remembers.
     else if (now >= (this.setup.quietUntil ?? Infinity)) {
       this.close('left', new PeerRoomError('forbidden', 'needs-click'));
@@ -672,7 +693,8 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     } else if (this.phase !== 'joining') {
       this.roster = roster;
       this.lose(this.setup.clock.now() - hubWait(roster));
-      if (roster.successor === this.me) this.claim();
+      // The goodbye may be old: the hub can have come back since.
+      if (roster.successor === this.me && (this.setup.bus.service?.mayClaim() ?? true)) this.claim();
     }
   }
 
@@ -790,7 +812,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   private forget(id: PeerId): void {
     const roster = this.need();
     roster.members = roster.members.filter((m) => m.id !== id);
-    if (!roster.known.includes(id)) roster.known.push(id);
+    if (!roster.known.includes(id)) roster.known = [...roster.known, id].slice(-MAX_LISTED);
     if (roster.successor === id) roster.successor = null;
     this.guests.delete(id);
   }

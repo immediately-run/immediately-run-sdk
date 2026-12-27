@@ -177,6 +177,11 @@ export interface PeerRoomNetwork {
   hide(peer: { readonly me: PeerId }): Promise<void>;
   /** The page is back, and gets what was sent to it meanwhile. */
   show(peer: { readonly me: PeerId }): Promise<void>;
+  /**
+   * Reload a peer's page. Its old room object does nothing any more, and the promise has the new one,
+   * with the same id. A hub that has named a successor comes back as a guest, any other as the hub.
+   */
+  reload<M>(peer: PeerRoom<M>): Promise<PeerRoom<M>>;
   /** End a peer without a goodbye, like a phone that dies. Its room object does nothing any more. */
   crash(peer: { readonly me: PeerId }): Promise<void>;
   /** Lose this share of the `fast` messages, from 0 to 1, evenly spread. */
@@ -195,6 +200,9 @@ interface TestPage {
   /** While the page stands still: what has arrived for it. */
   held: LocalFrame[] | null;
   listener: ((frame: LocalFrame) => void) | null;
+  options: PeerRoomOptions<unknown>;
+  /** What the tab remembers across a reload. */
+  roster: LocalRoster | null;
 }
 
 /** Build an empty network. Nothing is global, so tests can use as many as they like. */
@@ -286,8 +294,12 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     },
   });
 
-  const enter = async <M>(options: PeerRoomOptions<M>, secret: string, roster?: LocalRoster, me = localToken()) => {
-    const page: TestPage = { room: null, cut: false, held: null, listener: null };
+  const enter = async <M>(
+    options: PeerRoomOptions<M>,
+    secret: string,
+    { roster, me = localToken(), opening = false }: { roster?: LocalRoster; me?: PeerId; opening?: boolean } = {},
+  ) => {
+    const page: TestPage = { room: null, cut: false, held: null, listener: null, options, roster: null };
     const room = createLocalRoom<M>(
       options,
       {
@@ -308,12 +320,13 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
           return Promise.resolve();
         },
         onChange: (changed) => {
+          page.roster = JSON.parse(JSON.stringify(changed)) as LocalRoster;
           if (changed.hub !== me || page.cut || (newest && changed.epoch < newest.epoch)) return;
           if (newest && newest.secret !== changed.secret) oldSecret = newest.secret;
           newest = { ...changed };
         },
       },
-      roster !== undefined,
+      opening,
     );
     page.room = room as unknown as LocalRoom<unknown>;
     let waiting = true;
@@ -344,7 +357,7 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
       checkPeerOptions(options);
       const me = localToken();
       const secret = localToken();
-      return enter(options, secret, firstRoster(options, me, secret), me);
+      return enter(options, secret, { roster: firstRoster(options, me, secret), me, opening: true });
     },
     async join(options, { oldInvite = false } = {}) {
       checkPeerOptions(options);
@@ -378,6 +391,15 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
       for (const frame of held) page.listener?.(frame);
       page.room?.setHidden(false);
       await advance(1000);
+    },
+    async reload<M>(peer: PeerRoom<M>) {
+      const { room, roster, options } = pageOf(peer);
+      if (!roster) throw new Error('This peer is not in the room yet');
+      room?.goAway();
+      room?.vanish();
+      await settle();
+      const mine = roster.hub === peer.me ? roster : undefined;
+      return enter(options as PeerRoomOptions<M>, roster.secret, { roster: mine, me: peer.me });
     },
     async crash(peer) {
       pageOf(peer).room?.vanish();

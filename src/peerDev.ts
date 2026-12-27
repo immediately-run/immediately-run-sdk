@@ -200,9 +200,14 @@ function makeRoom<M>(
   );
   const { document } = page() ?? {};
   const watch = () => room.setHidden(document?.hidden ?? false);
-  const stopWatching = () => document?.removeEventListener('visibilitychange', watch);
+  const goAway = () => room.goAway();
+  const stopWatching = () => {
+    document?.removeEventListener('visibilitychange', watch);
+    page()?.removeEventListener('pagehide', goAway);
+  };
   document?.addEventListener('visibilitychange', watch);
   watch();
+  page()?.addEventListener('pagehide', goAway);
   return room;
 }
 

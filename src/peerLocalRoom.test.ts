@@ -451,6 +451,34 @@ describe('the successor', () => {
     }
   });
 
+  it('takes over when the page of the hub is reloaded, and the old hub is a guest', async () => {
+    const { hub, a, b } = await three({ ...open, hubWaitMs: 60_000 });
+    await hub.setSuccessor(a.me);
+    await net.settle();
+    const back = await net.reload(hub);
+    await net.advance(1000);
+    for (const room of [back, a, b]) {
+      expect(room.hub).toBe(a.me);
+      expect(room.peers.map((p) => `${p.id} ${p.state}`)).toEqual([hub.me, a.me, b.me].map((id) => `${id} connected`));
+    }
+    expect(back.me).toBe(hub.me);
+  });
+
+  it('gives the place back when it does not take over in ten seconds', async () => {
+    const { hub, a, b } = await three({ ...open, hubWaitMs: 60_000 });
+    await hub.setSuccessor(a.me);
+    await net.settle();
+    await net.hide(a);
+    const returning = net.reload(hub);
+    await net.advance(12_000);
+    const back = await returning;
+    expect([back.hub, b.hub]).toEqual([hub.me, hub.me]);
+    // It wakes up and finds the old goodbye, which counts for nothing now.
+    await net.show(a);
+    await net.advance(3000);
+    for (const room of [back, a, b]) expect([room.hub, room.state]).toEqual([hub.me, 'connected']);
+  });
+
   it('is of no use in a room that closes with its hub', async () => {
     const { hub, a } = await three();
     expect(await refusal(hub.setSuccessor(a.me))).toBe('invalid-params');
@@ -507,6 +535,15 @@ describe('losing the hub', () => {
     await net.crash(hub);
     await net.advance(7000);
     expect(seen).toEqual(['reconnecting']);
+  });
+
+  it('leaves a hub that reloads its place when nobody is named', async () => {
+    const { hub, a, b } = await three({ onHubLost: 'successor' });
+    const back = await net.reload(hub);
+    await net.advance(2000);
+    for (const room of [back, a, b]) expect([room.hub, room.state]).toEqual([hub.me, 'connected']);
+    const guest = await net.reload(b);
+    expect([guest.me, guest.hub, guest.peers.length]).toEqual([b.me, hub.me, 3]);
   });
 
   it('waits no longer than hubWaitMs in all for a hub that is out of sight', async () => {
