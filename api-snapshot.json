@@ -701,6 +701,10 @@
     "Invite": "interface(avatarUrl?, invitedAt?, invitedBy, login?, name?, owner, role, spaceId, uid)",
     "IrMarkerName": "alias(keyof typeof IR_MARKERS)",
     "ItemDragError": "interface(code)",
+    "JOB_TASK": "const(\"run-job\")",
+    "JobEvent": "interface(bytes(0..0), eventId, json(0..0), kind, receivedAt, runId, text(0..0), triggerId)",
+    "JobHandler": "fn(1..1)",
+    "JobResult": "union(void|{summary?})",
     "KindModelInfo": "interface(dimensions?, id, maxInputs?, name)",
     "LOADING_TIMINGS": "const({fadeMs, shimmerMs, spinThresholdMs})",
     "LaunchErrorCode": "union('budget'|'cancelled'|'forbidden'|'invalid-params'|'revoked'|'unknown'|'unsupported')",
@@ -802,7 +806,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.104.0\")",
+    "SDK_VERSION": "const(\"0.105.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1021,6 +1025,7 @@
     "onSecretsChange": "fn(1..1)",
     "onSessionMountsChange": "fn(1..1)",
     "onSpacesModeChange": "fn(1..1)",
+    "onTaskInput": "fn(1..1)",
     "onThemeCatalogChange": "fn(1..1)",
     "onVcsStateChange": "fn(1..1)",
     "onWorkspaceChange": "fn(1..1)",
@@ -1072,6 +1077,7 @@
     "revokeInvite": "fn(2..2)&{try}",
     "revokeSecret": "fn(1..1)",
     "runAgent": "fn(1..1)",
+    "runJob": "fn(1..1)",
     "runMetadataQuery": "fn(3..4)",
     "sandboxFs": "fn(0..0)",
     "sanitizeUrl": "fn(1..1)",
@@ -1171,6 +1177,13 @@
     "isIrMarkerName": "fn(1..1)",
     "resolveInteractive": "fn(1..2)",
     "validateMarker": "fn(1..1)"
+  },
+  "job": {
+    "JOB_TASK": "const(\"run-job\")",
+    "JobEvent": "interface(bytes(0..0), eventId, json(0..0), kind, receivedAt, runId, text(0..0), triggerId)",
+    "JobHandler": "fn(1..1)",
+    "JobResult": "union(void|{summary?})",
+    "runJob": "fn(1..1)"
   },
   "launch": {
     "LaunchErrorCode": "union('budget'|'cancelled'|'forbidden'|'invalid-params'|'revoked'|'unknown'|'unsupported')",
@@ -1380,29 +1393,31 @@
   },
   "peerLocalRoom": {
     "LOCAL_ROOM_TICK_MS": "const(500)",
-    "LocalBus": "interface(close(0..0), listen(1..1), mayClaim?(0..0), post(1..1))",
+    "LocalBus": "interface(close(0..0), listen(1..1), post(1..1), service?)",
     "LocalClock": "interface(every(2..2), now(0..0))",
     "LocalFrame": "alias(FrameBody & { by: string; to?: string; })",
-    "LocalRoom": "interface(closed, entered, setHidden(1..1), useOptions(1..1), vanish(0..0), version)",
+    "LocalRoom": "interface(closed, entered, fail(0..0), leads, setHidden(1..1), useOptions(1..1), vanish(0..0), version)",
     "LocalRoomEnd": "interface(entered, refusal?, secret, why)",
-    "LocalRoomSetup": "interface(bus, clock, me, onChange?(1..1), onClosed?(1..1), roster?, secret, showInvite(2..2))",
+    "LocalRoomSetup": "interface(bus, clock, me, onChange?(1..1), onClosed?(1..1), quietUntil?, roster?, secret, showInvite(2..2))",
     "LocalRoster": "interface(epoch, hub, hubHidden, hubWaitMs, known, maxPeers, members, n, onHubLost, open, removed, secret, successor, version)",
+    "ROOM_OVER_MS": "const(number)",
     "checkPeerOptions": "fn(1..1)",
     "createLocalRoom": "fn(2..3)",
     "firstRoster": "fn(3..3)",
-    "localToken": "fn(0..0)"
+    "localToken": "fn(0..0)",
+    "release": "fn(1..1)"
   },
   "peerTypes": {
     "OpenPeerRoomOptions": "interface(hubWaitMs?, maxPeers?, onHubLost?)",
     "Peer": "interface(connection, id, state)",
     "PeerId": "alias(string)",
     "PeerLane": "union('fast'|'reliable')",
-    "PeerRoom": "interface(hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1))",
-    "PeerRoomClosedReason": "union('full'|'hub-left'|'hub-lost'|'left'|'network'|'removed'|'replaced'|'revoked')",
+    "PeerRoom": "interface(closedReason, hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1), state, successor)",
+    "PeerRoomClosedReason": "union('ended'|'full'|'hub-left'|'hub-lost'|'left'|'network'|'no-relay'|'old-link'|'removed'|'replaced'|'revoked')",
     "PeerRoomError": "class(code, reason?)",
-    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
+    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'gone'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
     "PeerRoomOptions": "interface(decode(1..1), signal?, version)",
-    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'full'|'no-connection'|'no-relay'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large')",
+    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'ended'|'full'|'local'|'needs-click'|'no-answer'|'no-connection'|'no-invite'|'no-relay'|'no-such-peer'|'not-hub'|'offline'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large'|'too-many')",
     "PeerRoomState": "union('closed'|'connected'|'reconnecting')"
   },
   "peers": {
@@ -1411,12 +1426,12 @@
     "PeerId": "alias(string)",
     "PeerInvite": "union('invited'|'none'|'returning'|'unknown')",
     "PeerLane": "union('fast'|'reliable')",
-    "PeerRoom": "interface(hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1))",
-    "PeerRoomClosedReason": "union('full'|'hub-left'|'hub-lost'|'left'|'network'|'removed'|'replaced'|'revoked')",
+    "PeerRoom": "interface(closedReason, hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1), state, successor)",
+    "PeerRoomClosedReason": "union('ended'|'full'|'hub-left'|'hub-lost'|'left'|'network'|'no-relay'|'old-link'|'removed'|'replaced'|'revoked')",
     "PeerRoomError": "class(code, reason?)",
-    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
+    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'gone'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
     "PeerRoomOptions": "interface(decode(1..1), signal?, version)",
-    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'full'|'no-connection'|'no-relay'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large')",
+    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'ended'|'full'|'local'|'needs-click'|'no-answer'|'no-connection'|'no-invite'|'no-relay'|'no-such-peer'|'not-hub'|'offline'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large'|'too-many')",
     "PeerRoomState": "union('closed'|'connected'|'reconnecting')",
     "currentPeerRoom": "fn(1..1)",
     "getPeerInvite": "fn(0..0)",
@@ -1554,7 +1569,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.104.0\")",
+    "SDK_VERSION": "const(\"0.105.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1682,6 +1697,7 @@
     "completeTask": "fn(1..1)",
     "getTaskInput": "fn(0..0)",
     "invokeTask": "fn(1..2)",
+    "onTaskInput": "fn(1..1)",
     "useTaskInput": "fn(0..0)"
   },
   "testing": {
@@ -1769,7 +1785,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.104.0\")"
+    "SDK_VERSION": "const(\"0.105.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
