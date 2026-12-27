@@ -59,6 +59,15 @@ interface Loaded {
   readonly watch: string | null;
 }
 
+/** A read that has not finished yet. */
+interface Read {
+  readonly startDir: string;
+  readonly change: number;
+  readonly result: Promise<Loaded>;
+  /** The files that changed since it started, and that do not bear on the lookup as far as is known. */
+  readonly changed: Set<string>;
+}
+
 /** Resolve, size-check, read and parse. Every refusal warns and yields no tokens. */
 async function loadTokens(fs: MountFs, startDir: string): Promise<Loaded> {
   const resolved = await resolveTokenFile(startDir, probeOf(fs));
@@ -99,32 +108,45 @@ async function loadTokens(fs: MountFs, startDir: string): Promise<Loaded> {
 export function useProseTokens(filename: string | undefined): ProseTokenBlocks | null {
   const startDir = filename === undefined ? null : dirOfFile(filename);
   const [change, setChange] = useState(0);
-  const [loaded, setLoaded] = useState<Loaded & { key: string | null }>({ blocks: null, watch: null, key: null });
+  const [loaded, setLoaded] = useState<{ blocks: ProseTokenBlocks | null; key: string | null }>({
+    blocks: null,
+    key: null,
+  });
+  // The token file that the last finished read named. A ref, because a change can arrive after
+  // that read and before React has rendered its result.
+  const watched = useRef<{ startDir: string; path: string | null } | null>(null);
 
   // One read per (directory, change). A result that lands after unmount, or after a newer
   // read has started, is dropped. `boot` renders in StrictMode, which runs this effect twice
   // on mount: the second run takes over the read in flight, so its warnings appear once.
-  const inFlight = useRef<{ startDir: string; change: number; result: Promise<Loaded> } | null>(null);
+  const inFlight = useRef<Read | null>(null);
   useEffect(() => {
     if (startDir === null) return;
     let live = true;
     let read = inFlight.current;
     if (read === null || read.startDir !== startDir || read.change !== change) {
-      const started = { startDir, change, result: loadTokens(openAppFs(), startDir) };
-      const settled = () => {
-        if (inFlight.current === started) inFlight.current = null;
+      const started: Read = { startDir, change, result: loadTokens(openAppFs(), startDir), changed: new Set() };
+      const settled = (watch: string | null) => {
+        if (inFlight.current !== started) return;
+        inFlight.current = null;
+        watched.current = { startDir, path: watch };
+        // The name is new, so a change to that file during the read could not be recognised then.
+        if ([...started.changed].some((path) => affectsTokenLookup(path, startDir, watch))) setChange((n) => n + 1);
       };
-      started.result.then(settled, settled);
+      started.result.then(
+        ({ watch }) => settled(watch),
+        () => settled(null),
+      );
       inFlight.current = read = started;
     }
     read.result.then(
-      (result) => {
-        if (live) setLoaded({ ...result, key: startDir });
+      ({ blocks }) => {
+        if (live) setLoaded({ blocks, key: startDir });
       },
       (error: unknown) => {
         if (!live) return;
         warn(`${error instanceof Error ? error.message : String(error)}; author tokens are off`);
-        setLoaded({ blocks: null, watch: null, key: startDir });
+        setLoaded({ blocks: null, key: startDir });
       },
     );
     return () => {
@@ -132,15 +154,16 @@ export function useProseTokens(filename: string | undefined): ProseTokenBlocks |
     };
   }, [startDir, change]);
 
-  const watchedPath = loaded.key === startDir ? loaded.watch : null;
   useEffect(() => {
     if (startDir === null) return;
     // Not `openAppFs().onChange`: that is the `editor:read` channel, which a page in the
     // stage does not receive.
     return getHostRuntime()?.onFilesChanged?.((paths) => {
-      if (paths.some((p) => affectsTokenLookup(p.replace(/^\/+/, ''), startDir, watchedPath))) setChange((n) => n + 1);
+      const named = watched.current?.startDir === startDir ? watched.current.path : null;
+      if (paths.some((path) => affectsTokenLookup(path, startDir, named))) setChange((n) => n + 1);
+      else for (const path of paths) inFlight.current?.changed.add(path);
     });
-  }, [startDir, watchedPath]);
+  }, [startDir]);
 
   return loaded.key === startDir ? loaded.blocks : null;
 }

@@ -83,15 +83,28 @@ beforeEach(() => {
   reads = [];
   warnings = jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
-afterEach(() => warnings.mockRestore());
+/** The pages that a test has opened, so that one that fails leaves none to the next. */
+const pages = new Set<() => void>();
+afterEach(() => {
+  pages.forEach((close) => close());
+  held = null;
+  warnings.mockRestore();
+});
 
+/** Hold the next read of a token file until the returned function is called. */
+const hold = (): (() => void) => {
+  let release = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  return release;
+};
 const settle = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
+const notify = (path: string) => [...updates].forEach((listener) => listener([`/${path}`]));
 const announce = async (path: string) => {
-  act(() => [...updates].forEach((listener) => listener([`/${path}`])));
+  act(() => notify(path));
   await settle();
 };
 const put = (path: string, text: string) => files.set(`/app/${path}`, text);
@@ -114,11 +127,15 @@ const open = async (filename: string) => {
     );
     await settle();
   };
+  const close = () => {
+    if (pages.delete(close)) act(() => root.unmount());
+  };
+  pages.add(close);
   await show(filename);
   return {
     show,
     accent: () => (container.firstElementChild as HTMLElement).style.getPropertyValue('--accent'),
-    close: () => act(() => root.unmount()),
+    close,
   };
 };
 const accent = (value: string) => `:root { --accent: ${value}; }`;
@@ -171,8 +188,7 @@ describe('the author token file in a stage frame', () => {
   ])('%s during a read starts its own, and the late one is dropped', async (_, next, change) => {
     put(PROSE_TOKEN_FILE, accent('red'));
     put(`guide/${PROSE_TOKEN_FILE}`, accent('blue'));
-    let release = () => {};
-    held = new Promise((resolve) => (release = resolve));
+    const release = hold();
     const page = await open('README.md');
     expect(page.accent()).toBe('');
 
@@ -183,6 +199,83 @@ describe('the author token file in a stage frame', () => {
     await settle();
     expect(page.accent()).toBe('blue');
     page.close();
+  });
+
+  // IR-331: only the read itself finds out which file a marker names.
+  describe('while the file that a marker names is being read', () => {
+    const names = (dir: string, styles: string) => put(`${dir}${PROSE_MARKER_FILE}`, JSON.stringify({ styles }));
+    beforeEach(() => {
+      names('', 'house.css');
+      put('house.css', accent('red'));
+    });
+
+    it('an edit to it is read afterwards, once', async () => {
+      const release = hold();
+      const page = await open('README.md');
+      await edit('house.css', accent('green'));
+      await edit('house.css', accent('blue'));
+      release();
+      await settle();
+      expect(page.accent()).toBe('blue');
+      expect(reads).toHaveLength(2);
+      page.close();
+    });
+
+    it('so is one after a move to a page that another file governs', async () => {
+      names('guide/', 'guide.css');
+      put('guide/guide.css', accent('green'));
+      const page = await open('README.md');
+      const release = hold();
+      await page.show('guide/intro.md');
+      await edit('house.css', accent('black')); // the last page's, which starts no read any more
+      expect(reads).toHaveLength(2);
+      await edit('guide/guide.css', accent('blue'));
+      release();
+      await settle();
+      expect(page.accent()).toBe('blue');
+      page.close();
+    });
+
+    it('so is one after the marker has changed to name another file', async () => {
+      put('new.css', accent('green'));
+      const page = await open('README.md');
+      expect(page.accent()).toBe('red');
+      const release = hold();
+      names('', 'new.css');
+      await announce(PROSE_MARKER_FILE);
+      await edit('new.css', accent('blue'));
+      release();
+      await settle();
+      expect(page.accent()).toBe('blue');
+      page.close();
+    });
+
+    it('so is one that comes when it has just been read, before the page shows it', async () => {
+      const release = hold();
+      const page = await open('README.md');
+      // Nothing is rendered until the end of this.
+      await act(async () => {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        put('house.css', accent('blue'));
+        notify('house.css');
+      });
+      await settle();
+      expect(page.accent()).toBe('blue');
+      page.close();
+    });
+
+    it('an edit to some other file starts no second read', async () => {
+      const release = hold();
+      const page = await open('README.md');
+      await edit('src/App.tsx', 'export default 1;');
+      await edit('other.css', accent('blue'));
+      release();
+      await settle();
+      expect(page.accent()).toBe('red');
+      expect(reads).toHaveLength(1);
+      page.close();
+    });
   });
 
   it('does not listen to the working-tree channel, whose tree may be another repository', async () => {
