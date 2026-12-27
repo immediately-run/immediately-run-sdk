@@ -1,6 +1,6 @@
 # @immediately-run/sdk
 
-> Runtime SDK for code executing inside an immediately.run sandbox. (v0.100.1)
+> Runtime SDK for code executing inside an immediately.run sandbox. (v0.104.0)
 
 Runtime SDK imported by code running inside an immediately.run sandboxed iframe. Every export below is importable from the package root `@immediately-run/sdk` or from its per-module subpath shown in the heading (e.g. `@immediately-run/sdk/auth`). `react`/`react-dom` (v19+) are peer dependencies the host provides. All platform interaction goes through this SDK.
 
@@ -147,6 +147,7 @@ Import: `@immediately-run/sdk/tasks`
 - `FileCap` (interface) — A delegated FILE capability marker for a task param (§5.7).
 - `getTaskInput` (function) — The task params this app was invoked with, or null if it isn't a task callee.
 - `invokeTask` (function) — Invoke another app via a task contract and await its typed result (Recipe B).
+- `onTaskInput` (function) — Subscribe to the task input without React.
 - `TaskInput` (interface) — The params this app was invoked with as a task callee.
 - `useTaskInput` (function) — React hook: the task input for this callee, re-rendering when it arrives.
 
@@ -211,20 +212,27 @@ Import: `@immediately-run/sdk/formFactor`
 Import: `@immediately-run/sdk/editor`
 
 - `closeFile` (function) — Close `path`'s tab in the editor (remove it from the open set) — native `closeFile` parity.
+- `CreatedSibling` (interface) — The file that an operation created.
 - `createFile` (function) — Create an empty working-tree file at `path` and open it.
 - `createFolder` (function) — Create a working-tree folder at `path` (materialised with a `.gitkeep`).
+- `createSibling` (function) — Create a file called `name`, with `bytes` in it, in the folder of the source.
 - `deleteEntry` (function) — Delete a working-tree file, or a folder and everything under it.
 - `EditorOpenError` (interface) — An error from openInEditor, carrying a machine-readable `.code`.
 - `EditorOpenOptions` (interface) — Options for openInEditor (R3-389).
 - `EditorSelection` (interface) — Where in a file to land when opening it (R3-388).
 - `EditorSessionError` (interface) — An error from a session intent (setActiveFile / closeFile), carrying a machine-readable `.code`.
+- `EditorSiblingError` (interface) — An error from prepareSibling, createSibling, siblingOutcome or openSibling, carrying a machine-readable `.code`.
 - `EditorWriteError` (interface) — An error from a working-tree mutation, carrying a machine-readable `.code`.
 - `EditTarget` (interface) — Where to land when entering the edit experience (EDITOR_FIRST_EDITING_SPEC §6).
 - `openInEditor` (function) — Ask the host to open `path` (a repo-relative working-tree path, e.g.
+- `openSibling` (function) — Switch the editor to the file that the operation created.
+- `PreparedSibling` (interface) — One operation that the host is ready for.
+- `prepareSibling` (function) — Ask whether a file can be created next to `path`, the file that is open in the editor, and get an operation for it.
 - `renameEntry` (function) — Rename/move a working-tree file from `from` to `to`.
 - `requestEdit` (function) — Ask the host to enter the **edit experience** for the app you are running — the present→edit transition (`/present/...` → `/edit/...`) an app cannot make itself.
 - `RequestEditError` (interface) — An error from requestEdit, carrying a machine-readable `.code`.
 - `setActiveFile` (function) — Switch the editor's active file to `path`, opening it (adding a tab) if it is not already open — native `setActiveFile` parity.
+- `siblingOutcome` (function) — What became of an operation whose reply was lost.
 - `uploadFile` (function) — Upload binary/text `bytes` to a working-tree file at `path`.
 
 ## secrets
@@ -673,6 +681,16 @@ Import: `@immediately-run/sdk/irMarkers`
 - `isIrMarkerName` (function) — Is `name` a defined `ir.*` marker?
 - `resolveInteractive` (function) — `ir.interactive = max(rootRenderCommit, reportReady)` (LP2-3).
 - `validateMarker` (function) — The LP-5 vocabulary allowlist (pure).
+
+## job
+
+Import: `@immediately-run/sdk/job`
+
+- `JOB_TASK` (const) — The task name the host runs a job under.
+- `JobEvent` (interface) — The event a job was started for, as runJob hands it to the handler.
+- `JobHandler` (type) — A job's work: called with the event, and done when it returns or its promise settles.
+- `JobResult` (type) — What a JobHandler may return: nothing, or a short `summary` for the run's record.
+- `runJob` (function) — Run this module as a job: wait for the host's event, call `handler` with it once, and report how it went.
 
 ## launch
 
