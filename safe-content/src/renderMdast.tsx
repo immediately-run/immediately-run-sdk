@@ -1,5 +1,6 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import { sanitizeUrl } from './sanitizeUrl';
+import { holdsNoText, htmlProps, htmlTag } from './htmlElement';
 import { splitWikiLinks, type WikiLinkToken } from './wikilink';
 import { resolveLinkTarget } from '@immediately-run/mdx-plugins';
 import type { SafeMdastNode, SafeMdxAttribute } from './parseSafeMdast';
@@ -25,6 +26,9 @@ import type { SafeMdastNode, SafeMdxAttribute } from './parseSafeMdast';
 //    no acorn.)
 //  - **Raw HTML is inert text.** `html` nodes render as their literal string via a
 //    text node — never `dangerouslySetInnerHTML` (no `rehype-raw`).
+//    Markdown mode drops them while parsing instead, as the compiled page does.
+//  - **`element` nodes (Markdown mode) pass two allowlists**, of tags and of attributes
+//    (`htmlElement.ts`), and their URLs pass the sanitizer below.
 //  - **URL-scheme sanitizer** on every `link`/`image` URL (`sanitizeUrl`).
 //  - **Wikilinks resolve in-mount only** via an injected resolver; the renderer never
 //    fetches.
@@ -46,6 +50,11 @@ export interface RenderMdastOptions {
    */
   resolveWikiLink?: (target: string) => string | undefined;
 }
+
+type RenderState = RenderMdastOptions & {
+  /** The tree was parsed in Markdown mode. */
+  markdown?: boolean;
+};
 
 /** Extract the literal string props of a JSX element — `mdxJsxAttribute`s whose value
  *  is a plain string. Expression attributes (object value) and spreads are DROPPED. */
@@ -91,7 +100,7 @@ function elementFor(tag: 'a' | 'img', components: RenderMdastOptions['components
 
 /** Render a wikilink token via the in-mount resolver, or inert text when it can't
  *  resolve (never a network call — resolution is the injected mount-scoped callback). */
-function renderWiki(token: WikiLinkToken, opts: RenderMdastOptions): ReactNode {
+function renderWiki(token: WikiLinkToken, opts: RenderState): ReactNode {
   const label = token.label ?? token.target;
   // R3-273: a malformed `$fs:` target (not mount-absolute — catches scheme
   // smuggling) is inert BEFORE the injected resolver ever sees it, so every
@@ -109,7 +118,7 @@ function renderWiki(token: WikiLinkToken, opts: RenderMdastOptions): ReactNode {
 }
 
 /** Render a `text` node, splitting any `[[…]]` wikilinks out of it. */
-function renderText(value: string, opts: RenderMdastOptions): ReactNode {
+function renderText(value: string, opts: RenderState): ReactNode {
   const parts = splitWikiLinks(value);
   if (!parts) return value;
   return parts.map((p, i) =>
@@ -119,21 +128,44 @@ function renderText(value: string, opts: RenderMdastOptions): ReactNode {
   );
 }
 
-function renderChildren(node: SafeMdastNode, opts: RenderMdastOptions): ReactNode[] {
+function renderChildren(node: SafeMdastNode, opts: RenderState): ReactNode[] {
   return (node.children ?? []).map((c, i) => renderNode(c, opts, i));
+}
+
+/**
+ * Build an `element` node of Markdown mode. The host's component for the tag is used when it
+ * has one, for every tag, because the compiled page does that. An author cannot use this to
+ * reach a component of their choice: the tag is one of a fixed list.
+ */
+function renderElement(node: SafeMdastNode, opts: RenderState, key: string): ReactNode {
+  const tag = htmlTag(node);
+  const children = renderChildren(node, opts);
+  if (!tag) return createElement(Fragment, { key }, ...children);
+  const props = htmlProps(node);
+  // A rejected URL: the link's text or the image's alternative text, as for Markdown nodes.
+  if (tag === 'a' && props.href === undefined) return createElement(Fragment, { key }, ...children);
+  if (tag === 'img' && props.src === undefined) {
+    return createElement(Fragment, { key }, props.alt as string | undefined);
+  }
+  const inner = holdsNoText(tag) ? children.filter((child) => typeof child !== 'string') : children;
+  return createElement((opts.components?.[tag] as React.ElementType) ?? tag, { key, ...props }, ...inner);
 }
 
 // Standard mdast block/inline nodes → a FIXED, safe React element. We control every
 // attribute; author input only reaches text content and (sanitized) URLs.
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
-function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): ReactNode {
+function renderNode(node: SafeMdastNode, opts: RenderState, index = 0): ReactNode {
   const key = `n${index}`;
   switch (node.type) {
     case 'root':
       return createElement(Fragment, { key }, ...renderChildren(node, opts));
     case 'text':
-      return renderText(node.value ?? '', opts);
+      // In Markdown mode the plugin has made every wiki link an element, and text can also be
+      // the content of a code block, where `[[…]]` is not a link.
+      return opts.markdown ? node.value : renderText(node.value ?? '', opts);
+    case 'element':
+      return renderElement(node, opts, key);
     case 'paragraph':
       return createElement('p', { key }, ...renderChildren(node, opts));
     case 'heading': {
@@ -252,5 +284,5 @@ function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): R
  */
 export function renderMdast(tree: SafeMdastNode, options: RenderMdastOptions = {}): ReactNode {
   keyCounter = 0;
-  return renderNode(tree, options);
+  return renderNode(tree, { ...options, markdown: tree.format === 'md' });
 }

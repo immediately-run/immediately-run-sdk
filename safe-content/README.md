@@ -11,6 +11,24 @@ as **data**, with no evaluator anywhere in the pipeline (TRUST_MODES_SPEC §5.1)
   shared link-space resolver (`@immediately-run/mdx-plugins`).
 - `SafeContent` — the React component wiring the two.
 
+### Markdown mode
+
+By default the source is read as MDX syntax. An `<https://…>` autolink, an HTML comment or a
+tag that is not closed is then a parse error, which many plain READMEs run into. For a file
+that the platform would compile as `.md`, ask for Markdown:
+
+```tsx
+<SafeContent source={readme} format="md" components={components} onError={() => setAsText(true)} />
+```
+
+The output is the same as that of the compiled `.md` page: the frontmatter is taken off, raw
+HTML tags and comments are dropped, and lists, tables, references and footnotes come out as the
+compiler writes them. Two things differ, both on purpose. A link or an image whose URL scheme
+is not allowed (or whose URL is empty) shows as its text. And nothing is ever evaluated.
+
+`onError` is called when the source cannot be parsed, in both modes. In Markdown mode that is
+only frontmatter that is not valid YAML. `fallback` stays on screen after an error.
+
 This is the S3 content-framework tier's first extraction from `@immediately-run/sdk`
 (PLATFORM_LAYERING_SPEC §4, R3-279). The SDK re-exports everything byte-compatibly
 (`@immediately-run/sdk/safeContent/*` keeps working); depend on this package directly

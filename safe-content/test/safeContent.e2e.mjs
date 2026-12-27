@@ -133,6 +133,28 @@ test('§5.1 fail-safe: parse+render of hostile MDX calls NO evaluator (fetch/Fun
   assert.match(html, /\{expression\}/, 'body `{expression}` stays literal');
 });
 
+test('R3-1417: Markdown mode on the same hostile source calls NO evaluator and drops the HTML', async () => {
+  const tree = await parseSafeMdast(MALICIOUS, { format: 'md' });
+  const html = withEvalSpies((calls) => {
+    const seen = [];
+    const out = renderToStaticMarkup(
+      createElement(
+        'div',
+        null,
+        // Markdown mode has no component syntax, so not even a registered one is reached.
+        renderMdast(tree, { components: { WikiEmbed: () => seen.push('WikiEmbed') } }),
+      ),
+    );
+    assert.deepEqual(calls, [], `no evaluator may fire — got ${JSON.stringify(calls)}`);
+    assert.deepEqual(seen, []);
+    return out;
+  });
+  // `<WikiEmbed … f={…}>` is not even HTML, because of the braces: Markdown shows it as text.
+  assert.match(html, /<p>&lt;WikiEmbed src=/);
+  assert.doesNotMatch(html, /steal[2-5]|<(?!\/?(?:div|h1|p)\b)|onclick|href=|src="/i, 'no other tag, script, handler or URL');
+  assert.match(html, /\{expression\} and an inline \{x\} tag/, 'text between tags stays, braces are literal');
+});
+
 test('R3-213: the real parse runs the SHARED kernel remark plugins (heading ids, admonitions, wiki-links)', async () => {
   // The safe subset the compiled path also renders — proving `parseSafeMdast` runs the
   // SAME @immediately-run/mdx-plugins the transpiler runs, so the two paths can't drift.
