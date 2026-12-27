@@ -22,6 +22,7 @@ import {
   checkPeerOptions,
   firstRoster,
   LOCAL_ROOM_TICK_MS,
+  ROOM_OVER_MS,
   createLocalRoom,
   localToken,
   type LocalBus,
@@ -155,7 +156,11 @@ export function createMockHost(): MockHost {
 export interface PeerRoomNetwork {
   /** Open the room. A network has one room; make another network for another room. */
   open<M>(options: OpenPeerRoomOptions<M>): Promise<PeerRoom<M>>;
-  /** Join with the newest invite, or with the one that was valid before the last `remove`. */
+  /**
+   * Join with the newest invite, or with the one that was valid before the last `remove`. While the
+   * hub is away, the promise waits as it does on the platform: until the hub is back, or until ten
+   * minutes have passed (`advance`) and the room is over.
+   */
   join<M>(options: PeerRoomOptions<M>, how?: { oldInvite?: boolean }): Promise<PeerRoom<M>>;
   /** Wait until every message that is on its way has arrived, and the answers to it. */
   settle(): Promise<void>;
@@ -199,6 +204,10 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
   let lossDebt = 0;
   let newest: LocalRoster | null = null;
   let oldSecret: string | null = null;
+  // The platform's meeting point: when a hub last held its place, and whether the room is over.
+  let heldAt = 0;
+  let isOver = false;
+  let isReleased = false;
   const pages = new Set<TestPage>();
   const ticks = new Set<() => void>();
   const invitesShown: Array<string | undefined> = [];
@@ -211,6 +220,16 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     if (lossDebt < 1) return false;
     lossDebt -= 1;
     return true;
+  };
+
+  /** A hub that stands still or is cut off does not hold its place. */
+  const holds = (page: TestPage): boolean => !page.cut && !page.held && (page.room?.leads ?? false);
+
+  const renew = (): void => {
+    if ([...pages].some(holds)) {
+      heldAt = now;
+      isReleased = false;
+    } else if (now - heldAt >= ROOM_OVER_MS) isOver = true;
   };
 
   const settle = async (): Promise<void> => {
@@ -234,6 +253,7 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     await settle();
     while (now < until) {
       now = Math.min(until, now + LOCAL_ROOM_TICK_MS);
+      if (!isOver) renew();
       for (const tick of [...ticks]) tick();
       await settle();
     }
@@ -242,6 +262,10 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
   const connectPage = (page: TestPage): LocalBus => ({
     post: (frame) => {
       if (page.cut || isLost(frame)) return;
+      if (frame.kind === 'released') {
+        isReleased = true;
+        isOver = frame.roster.onHubLost === 'close' || !frame.roster.successor;
+      }
       wire.push({ from: page, text: JSON.stringify(frame) });
       // Without this, `await hub.remove(id)` would wait for ever: it needs an answer.
       if (wire.length === 1) realSetTimeout(() => void settle(), 0);
@@ -254,11 +278,12 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
       page.listener = null;
       pages.delete(page);
     },
-    // The part of the platform's meeting point: a hub that is still there keeps its place, and
-    // who cannot reach the meeting point cannot take it.
-    mayClaim: () =>
-      !page.cut &&
-      ![...pages].some((p) => p !== page && !p.cut && !p.held && p.room !== null && p.room.me === p.room.hub),
+    service: {
+      reached: () => !page.cut,
+      mayClaim: () => !page.cut && !isOver && newest?.successor === page.room?.me && ![...pages].some(holds),
+      isReleased: () => !page.cut && isReleased,
+      isOver: () => !page.cut && isOver,
+    },
   });
 
   const enter = async <M>(options: PeerRoomOptions<M>, secret: string, roster?: LocalRoster, me = localToken()) => {
@@ -283,7 +308,7 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
           return Promise.resolve();
         },
         onChange: (changed) => {
-          if (changed.hub !== me) return;
+          if (changed.hub !== me || page.cut || (newest && changed.epoch < newest.epoch)) return;
           if (newest && newest.secret !== changed.secret) oldSecret = newest.secret;
           newest = { ...changed };
         },
@@ -298,7 +323,8 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     entered.catch(() => undefined);
     options.signal?.addEventListener('abort', () => waiting && room.leave(), { once: true });
     await settle();
-    while (waiting) await advance(LOCAL_ROOM_TICK_MS);
+    // From here on only the test moves the time. It may want the hub to come back first.
+    if (waiting) await advance(LOCAL_ROOM_TICK_MS);
     await entered;
     return room;
   };
@@ -327,9 +353,13 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
       return enter(options, secret);
     },
     async disconnect(peer) {
-      pageOf(peer).cut = true;
-      // Silence is noticed after five seconds.
+      const page = pageOf(peer);
+      page.cut = true;
+      // Silence is noticed after five seconds, except that of a hub that is out of sight. What is
+      // sent into a cut is lost, so that connection must not go on as if nothing had happened.
       await advance(6000);
+      for (const other of pages) if (other === page || other.room?.hub === peer.me) other.room?.fail();
+      await settle();
     },
     async reconnect(peer) {
       pageOf(peer).cut = false;

@@ -25,7 +25,10 @@ const PING_MS = 2000;
 const SILENCE_MS = 5000;
 const PLACE_KEPT_MS = 30_000;
 const TAKEOVER_MS = 30_000;
-const JOIN_MS = 3000;
+/** How long the successor may take to confirm. */
+const ANSWER_MS = 10_000;
+/** A room whose hub has been away for this long is over. */
+export const ROOM_OVER_MS = 10 * 60_000;
 /** A longer gap between ticks means that this page was asleep, not that the others were silent. */
 const ASLEEP_MS = 3000;
 const MAX_BYTES: Record<PeerLane, number> = { reliable: 256 * 1024, fast: 16 * 1024 };
@@ -82,8 +85,12 @@ export interface LocalBus {
   post(frame: LocalFrame): void;
   listen(listener: (frame: LocalFrame) => void): void;
   close(): void;
-  /** Whether the hub's place is free to take. Without it, a silent hub counts as gone. */
-  mayClaim?(): boolean;
+  /**
+   * What the platform's meeting point knows. Without one, a silent hub counts as gone. `reached`:
+   * this page can reach it. `mayClaim`: the hub's place is free, and for this peer. `isReleased`: the
+   * hub gave it up. `isOver`: it did so without a successor, or was away for too long.
+   */
+  service?: { reached(): boolean; mayClaim(): boolean; isReleased(): boolean; isOver(): boolean };
 }
 
 /** The time a room runs on, so that a test can turn it. */
@@ -99,6 +106,8 @@ export interface LocalRoomSetup {
   secret: string;
   /** Present when this page was in the room before, or opens it. */
   roster?: LocalRoster;
+  /** This page came back without a click, and may wait until then. After that, somebody has to ask. */
+  quietUntil?: number;
   showInvite(secret: string, route: string | undefined): Promise<void>;
   /** The room's state has changed; a page that reloads needs the newest. */
   onChange?(roster: LocalRoster): void;
@@ -148,6 +157,16 @@ export function firstRoster(options: OpenPeerRoomOptions<unknown>, me: PeerId, s
   };
 }
 
+/** What a hub says that gives its place up: the list without it, for the successor. */
+export const release = (roster: LocalRoster): FrameBody => ({
+  kind: 'released',
+  roster: {
+    ...roster,
+    members: roster.members.filter((m) => m.id !== roster.hub),
+    known: [...roster.known, roster.hub],
+  },
+});
+
 const invalid = (message: string) => new PeerRoomError('invalid-params', undefined, message);
 
 /** Refuses options that no room can work with. */
@@ -182,14 +201,19 @@ function callAll<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...a
 
 interface Guest {
   page: string;
+  /** The newest list that the guest says it has. */
+  confirmed: number;
   heardAt: number;
   awaySince: number;
 }
 
-interface Waiter {
-  n: number;
-  /** Set by `setSuccessor`: the promise is about this peer and nobody else. */
-  successor?: PeerId;
+/** A call of the hub that is done when it would survive a crash. They run one after the other. */
+interface Change {
+  /** Whom `setSuccessor` names. Absent for `remove`, which has put the peer out already. */
+  successor?: PeerId | null;
+  /** The list that has to be confirmed, and since when the hub waits for that. */
+  n?: number;
+  since: number;
   resolve(): void;
   reject(error: unknown): void;
 }
@@ -199,11 +223,15 @@ export interface LocalRoom<M> extends PeerRoom<M> {
   /** Settles when this page is in, or cannot get in. */
   readonly entered: Promise<void>;
   readonly closed: boolean;
+  /** This page holds the hub's place, whatever the app has been told so far. */
+  readonly leads: boolean;
   readonly version: number;
   /** After a hot reload, the app's new code checks the messages. */
   useOptions(options: PeerRoomOptions<M>): void;
   /** The page went out of sight, or is back. The guests of a hub that is hidden wait longer. */
   setHidden(hidden: boolean): void;
+  /** The connection to the hub has failed, and not only fallen silent. */
+  fail(): void;
   /** The page is gone, and says nothing. */
   vanish(): void;
 }
@@ -214,7 +242,12 @@ export const createLocalRoom = <M>(options: PeerRoomOptions<M>, setup: LocalRoom
 
 class LocalPeerRoom<M> implements LocalRoom<M> {
   readonly me: PeerId;
+  // What the app sees. These change together with the call that tells it.
   peers: readonly Peer[] = [];
+  hub: PeerId;
+  successor: PeerId | null = null;
+  state: PeerRoomState = 'connected';
+  closedReason: PeerRoomClosedReason | null = null;
   readonly entered: Promise<void>;
 
   private options: PeerRoomOptions<M>;
@@ -237,14 +270,20 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   private hubHeardAt = 0;
   /** As the hub: the pages of the others. */
   private readonly guests = new Map<PeerId, Guest>();
-  private confirmed = 0;
-  private waiters: Waiter[] = [];
+  private changes: Change[] = [];
+  private settling = false;
 
   /** The connection last shown to the app for each peer, and how many there have been. */
   private readonly shown = new Map<PeerId, { link: string; count: number }>();
   private waiting: Array<{ from: PeerId; body: string }> = [];
   private waitingBytes = 0;
-  private draining = false;
+  /** News and messages for the app, in the order in which they happened. */
+  private news: Array<() => void> = [];
+  private telling = false;
+  /** What the newest item in `news` says. */
+  private toldPeers = '';
+  private toldHub: PeerId | null = null;
+  private toldState: PeerRoomState = 'connected';
   private overfull = false;
   private readonly complained = new Set<PeerId>();
   private readonly messageListeners = new Set<(from: PeerId, message: M) => void>();
@@ -254,7 +293,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   constructor(options: PeerRoomOptions<M>, setup: LocalRoomSetup, opening = false) {
     this.options = options;
     this.setup = setup;
-    this.me = setup.me;
+    this.me = this.hub = setup.me;
     this.roster = setup.roster ?? null;
     this.startedAt = this.tickedAt = setup.clock.now();
     this.entered = new Promise((resolve, reject) => {
@@ -268,12 +307,12 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     else this.knock();
   }
 
-  get hub(): PeerId {
-    return this.roster?.hub ?? this.me;
-  }
-
   get closed(): boolean {
     return this.phase === 'closed';
+  }
+
+  get leads(): boolean {
+    return this.isHub() && this.phase === 'connected';
   }
 
   get version(): number {
@@ -303,7 +342,8 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
 
   onMessage = (listener: (from: PeerId, message: M) => void): (() => void) => {
     this.messageListeners.add(listener);
-    this.drainSoon();
+    // Not at once: the app may still be setting up, and React may subscribe twice.
+    this.tell(() => this.drain());
     return () => void this.messageListeners.delete(listener);
   };
 
@@ -318,7 +358,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   };
 
   showInvite = async ({ route }: { route?: string } = {}): Promise<void> => {
-    if (this.closed) throw new PeerRoomError('cancelled');
+    if (this.closed) throw new PeerRoomError('gone');
     if (route !== undefined && !/^\/(?![/\\])[^?#\\]*$/.test(route)) {
       throw invalid('route must be a path within the app, without a query or a fragment');
     }
@@ -327,18 +367,16 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
 
   remove = async (peer: PeerId): Promise<void> => {
     const roster = this.asHub();
-    if (roster.removed.includes(peer)) return;
-    if (peer === this.me || !(roster.members.some((m) => m.id === peer) || roster.known.includes(peer))) {
-      throw invalid('remove needs another peer of this room');
-    }
+    this.checkOther(peer);
     const guest = this.guests.get(peer);
     if (guest) this.post({ kind: 'end', why: 'removed', to: guest.page });
     this.forget(peer);
-    roster.known = roster.known.filter((id) => id !== peer);
+    // The same person may have been here under another id, which nobody can see now.
+    roster.known = [];
     roster.removed.push(peer);
     roster.secret = localToken();
     this.share();
-    await this.survives();
+    await this.change({ n: roster.n });
   };
 
   setOpen = async (open: boolean): Promise<void> => {
@@ -349,16 +387,9 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   };
 
   setSuccessor = async (peer: PeerId | null): Promise<void> => {
-    const roster = this.asHub();
-    if (peer !== null && (peer === this.me || !roster.members.some((m) => m.id === peer))) {
-      throw invalid('setSuccessor needs another peer of this room');
-    }
-    if (roster.successor !== peer) {
-      roster.successor = peer;
-      this.confirmed = 0;
-      this.share();
-    }
-    if (peer !== null) await this.survives(peer);
+    if (this.asHub().onHubLost === 'close') throw invalid("setSuccessor needs a room with onHubLost 'successor'");
+    if (peer !== null) this.checkOther(peer);
+    await this.change({ successor: peer });
   };
 
   leave = (): void => {
@@ -369,11 +400,9 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       return;
     }
     if (!this.isHub()) this.toHub({ kind: 'bye' });
-    else if (this.need().onHubLost === 'successor' && this.need().successor) {
-      const roster = this.need();
-      const members = roster.members.filter((m) => m.id !== this.me);
-      this.post({ kind: 'released', roster: { ...roster, members, known: [...roster.known, this.me] } });
-    } else this.toGuests({ kind: 'end', why: 'hub-left' });
+    else this.post(release(this.need()));
+    // What was still on its way to the app does not count any more.
+    this.news = [];
     this.close('left');
   };
 
@@ -382,6 +411,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     if (!this.isHub() || !this.isConnected() || this.need().hubHidden === hidden) return;
     this.need().hubHidden = hidden;
     this.share();
+  }
+
+  fail(): void {
+    if (!this.isHub() && this.isConnected()) this.lose(this.hubHeardAt);
   }
 
   vanish(): void {
@@ -393,9 +426,8 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
 
   private tick(): void {
     const now = this.setup.clock.now();
-    const gap = now - this.tickedAt;
+    this.wake(now);
     this.tickedAt = now;
-    if (gap > ASLEEP_MS) this.startCountsAgain(now, gap);
     if (this.phase === 'joining') this.tickJoining(now);
     else if (this.phase === 'reconnecting') this.tickReconnecting(now);
     else if (this.isHub()) this.tickHub(now);
@@ -413,7 +445,11 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     return hubHidden ? hubWaitMs : SILENCE_MS;
   }
 
-  private startCountsAgain(now: number, gap: number): void {
+  /** Nobody counts the time in which it slept. Before anything else, or old news sets a wrong time. */
+  private wake(now: number): void {
+    const gap = now - this.tickedAt;
+    if (gap <= ASLEEP_MS) return;
+    this.tickedAt = now;
     this.hubHeardAt = now;
     this.startedAt += gap;
     this.lostAt += gap;
@@ -423,16 +459,26 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   private tickJoining(now: number): void {
     // Nobody claimed a newer place, so this page is still the hub.
     if (this.isHub()) this.hold();
-    else if (now - this.startedAt >= JOIN_MS) this.close('hub-lost', new PeerRoomError('not-found', 'empty'));
-    else this.knock();
+    // The time that this page slept counts here: it is about what the user still remembers.
+    else if (now >= (this.setup.quietUntil ?? Infinity)) {
+      this.close('left', new PeerRoomError('forbidden', 'needs-click'));
+    }
+    // A hub that is away may be back soon: its user may just be sending the invite.
+    else if (this.setup.bus.service?.isOver() || now - this.startedAt >= ROOM_OVER_MS) {
+      this.close('ended', new PeerRoomError('not-found', 'ended'));
+    } else this.knock();
   }
 
   private tickReconnecting(now: number): void {
     const { hubWaitMs, onHubLost, successor } = this.need();
+    const { service } = this.setup.bus;
     const past = now - this.lostAt - hubWaitMs;
-    if (past < 0) this.knock();
-    else if (onHubLost === 'close' || !successor || past >= TAKEOVER_MS) this.close('hub-lost');
-    else if (successor === this.me && (this.setup.bus.mayClaim?.() ?? true)) this.claim();
+    if (service?.isOver()) this.close('ended');
+    else if (successor === this.me && service?.isReleased() && service.mayClaim()) this.claim();
+    else if (past < 0) this.knock();
+    else if (onHubLost === 'close' || !successor || past >= TAKEOVER_MS) {
+      this.close(service?.reached() ?? true ? 'hub-lost' : 'network');
+    } else if (successor === this.me && (service?.mayClaim() ?? true)) this.claim();
     else this.knock();
   }
 
@@ -451,6 +497,12 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       }
     }
     if (changed) this.share();
+    this.settle();
+    this.showState();
+    if (this.setup.bus.service?.isOver() && !this.hasGuests()) {
+      this.close('ended');
+      return;
+    }
     if (now - this.pingedAt < PING_MS || this.phase !== 'connected') return;
     this.pingedAt = now;
     this.toGuests({ kind: 'ping' });
@@ -462,7 +514,9 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
 
   private onFrame(frame: LocalFrame): void {
     if (this.closed || frame.by === this.page || (frame.to !== undefined && frame.to !== this.page)) return;
+    this.wake(this.setup.clock.now());
     if (frame.kind === 'hold') this.onHold(frame);
+    else if (frame.kind === 'released') this.onReleased(frame.roster);
     else if (this.isHub()) {
       if (this.phase === 'connected') this.onGuestFrame(frame);
     } else this.onHubFrame(frame);
@@ -486,7 +540,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   /** Somebody else is the hub now. */
   private follow(hub: PeerId, epoch: number): void {
     const wasHub = this.isHub();
-    this.roster = { ...this.need(), hub, epoch, n: 0 };
+    const old = this.need();
+    // Who was the hub has nobody left. The new hub will say who is there.
+    const members = wasHub ? old.members.map((m) => ({ ...m, away: m.id !== this.me })) : old.members;
+    this.roster = { ...old, hub, epoch, n: 0, successor: null, members };
     this.guests.clear();
     this.settle();
     if (this.phase === 'joining') {
@@ -513,8 +570,8 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     guest.heardAt = this.setup.clock.now();
     if (frame.kind === 'ping') this.post({ kind: 'pong', to: guest.page });
     else if (frame.kind === 'post') this.pass(id, frame.for, frame.lane, frame.body);
-    else if (frame.kind === 'confirm' && id === this.need().successor) {
-      this.confirmed = Math.max(this.confirmed, frame.n);
+    else if (frame.kind === 'confirm') {
+      guest.confirmed = Math.max(guest.confirmed, frame.n);
       this.settle();
     }
   }
@@ -522,6 +579,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   private onKnock(frame: Extract<LocalFrame, { kind: 'knock' }>): void {
     const roster = this.need();
     const member = roster.members.find((m) => m.id === frame.id);
+    if (roster.removed.includes(frame.id)) {
+      this.post({ kind: 'end', why: 'removed', to: frame.by });
+      return;
+    }
     const refusal = this.refusalFor(frame, member !== undefined);
     if (refusal) {
       this.post({ kind: 'refuse', to: frame.by, code: refusal[0], reason: refusal[1] });
@@ -532,7 +593,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       const old = this.guests.get(frame.id);
       // The same tab twice: the later one gets the place.
       if (old && old.page !== frame.by) this.post({ kind: 'end', why: 'replaced', to: old.page });
-      this.guests.set(frame.id, { page: frame.by, heardAt: now, awaySince: now });
+      this.guests.set(frame.id, { page: frame.by, confirmed: 0, heardAt: now, awaySince: now });
       if (member) Object.assign(member, { link: frame.link, away: false });
       else roster.members.push({ id: frame.id, link: frame.link, away: false });
       roster.known = roster.known.filter((id) => id !== frame.id);
@@ -546,7 +607,6 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     isMember: boolean,
   ): [PeerRoomErrorCode, PeerRoomReason] | null {
     const roster = this.need();
-    if (roster.removed.includes(id)) return ['not-found', 'old-link'];
     const isKnown = isMember || roster.known.includes(id);
     if (!isKnown && secret !== roster.secret) return ['not-found', 'old-link'];
     if (version !== roster.version) return ['conflict', 'app-version'];
@@ -561,11 +621,13 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
 
   private onHubFrame(frame: LocalFrame): void {
     if (frame.kind === 'admit') this.onAdmit(frame);
-    else if (frame.kind === 'refuse') {
+    else if (frame.kind === 'end' && frame.why === 'removed') {
+      this.close('removed', new PeerRoomError('not-found', 'old-link'));
+    } else if (frame.kind === 'refuse') {
       if (this.phase === 'joining') this.close('network', new PeerRoomError(frame.code, frame.reason));
       // Refused on the way back: the hub has put us out, or the place went to somebody else.
       else if (this.phase === 'reconnecting') {
-        this.close(frame.reason === 'old-link' ? 'removed' : frame.reason === 'full' ? 'full' : 'hub-lost');
+        this.close(frame.reason === 'full' || frame.reason === 'old-link' ? frame.reason : 'hub-lost');
       }
     } else if (this.phase === 'connected' && frame.by === this.hubPage) this.onHubNews(frame);
   }
@@ -580,7 +642,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.keep();
     this.publish();
     if (!back) this.enter.resolve();
-    else if (this.isConnected()) callAll(this.stateListeners, 'connected');
+    this.showState();
   }
 
   private onHubNews(frame: LocalFrame): void {
@@ -592,11 +654,18 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       this.roster = frame.roster;
       this.keep();
       this.publish();
-    } else if (frame.kind === 'released') {
-      this.roster = frame.roster;
-      // The hub said that it is gone, so there is nothing to wait for.
-      this.lose(this.setup.clock.now() - frame.roster.hubWaitMs);
-      if (frame.roster.successor === this.me && this.phase === 'reconnecting') this.claim();
+    }
+  }
+
+  /** The hub gave its place up, so there is nothing to wait for. */
+  private onReleased(roster: LocalRoster): void {
+    if (this.roster && (this.isHub() || roster.epoch !== this.roster.epoch)) return;
+    if (roster.onHubLost !== 'successor' || !roster.successor) {
+      this.close('hub-left', new PeerRoomError('not-found', 'ended'));
+    } else if (this.phase !== 'joining') {
+      this.roster = roster;
+      this.lose(this.setup.clock.now() - roster.hubWaitMs);
+      if (roster.successor === this.me) this.claim();
     }
   }
 
@@ -623,15 +692,15 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.lostAt = since;
     this.link = localToken();
     this.publish();
-    if (this.phase === 'reconnecting') callAll(this.stateListeners, 'reconnecting');
-    if (this.phase === 'reconnecting') this.knock();
+    this.showState();
+    this.knock();
   }
 
-  /** Remember the hub's newest list, and tell a hub that relies on it. */
+  /** Remember the hub's newest list, and say so: this peer may be the successor, or become it. */
   private keep(): void {
     const roster = this.need();
     this.setup.onChange?.(roster);
-    if (roster.successor === this.me) this.toHub({ kind: 'confirm', n: roster.n });
+    this.toHub({ kind: 'confirm', n: roster.n });
   }
 
   // ---- being the hub
@@ -641,9 +710,18 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   }
 
   private asHub(): LocalRoster {
-    if (this.closed) throw new PeerRoomError('cancelled');
-    if (!this.isHub()) throw new PeerRoomError('forbidden', undefined, 'Only the hub can do this');
+    if (this.closed) throw new PeerRoomError('gone');
+    if (!this.isHub()) throw new PeerRoomError('conflict', 'not-hub');
     return this.need();
+  }
+
+  private checkOther(peer: PeerId): void {
+    if (peer === this.me) throw invalid('This needs another peer than the hub');
+    if (!this.need().members.some((m) => m.id === peer)) throw new PeerRoomError('not-found', 'no-such-peer');
+  }
+
+  private hasGuests(): boolean {
+    return this.need().members.some((m) => m.id !== this.me && !m.away);
   }
 
   /** Take the place of a hub that is gone. */
@@ -660,7 +738,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     };
     this.guests.clear();
     for (const { id } of old.members) {
-      if (id !== this.me) this.guests.set(id, { page: '', heardAt: now, awaySince: now });
+      if (id !== this.me) this.guests.set(id, { page: '', confirmed: 0, heardAt: now, awaySince: now });
     }
     this.hold();
   }
@@ -675,7 +753,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       // After a reload: nobody is connected to this page yet.
       else if (!this.guests.has(member.id)) {
         member.away = true;
-        this.guests.set(member.id, { page: '', heardAt: now, awaySince: now });
+        this.guests.set(member.id, { page: '', confirmed: 0, heardAt: now, awaySince: now });
       }
     }
     this.phase = 'connected';
@@ -684,7 +762,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.post({ kind: 'hold', hub: this.me, epoch: roster.epoch });
     this.publish();
     if (first) this.enter.resolve();
-    else if (this.isConnected()) callAll(this.stateListeners, 'connected');
+    this.showState();
   }
 
   private isConnected(): boolean {
@@ -706,10 +784,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     const roster = this.need();
     roster.members = roster.members.filter((m) => m.id !== id);
     if (!roster.known.includes(id)) roster.known.push(id);
-    if (roster.successor === id) {
-      roster.successor = null;
-      this.confirmed = 0;
-    }
+    if (roster.successor === id) roster.successor = null;
     this.guests.delete(id);
   }
 
@@ -728,30 +803,90 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     }
   }
 
-  /** Resolves once the successor holds the newest list, so that the change outlives this page. */
-  private survives(successor?: PeerId): Promise<void> {
+  /** Resolves when the change would outlive this page. Until then, later changes wait. */
+  private change(what: { successor?: PeerId | null; n?: number }): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.waiters.push({ n: this.need().n, successor, resolve, reject });
+      this.changes.push({ ...what, since: this.setup.clock.now(), resolve, reject });
       this.settle();
     });
   }
 
   private settle(): void {
-    if (this.waiters.length === 0) return;
+    // Finishing one change shares a new list, which leads back here.
+    if (this.settling) return;
+    this.settling = true;
+    while (this.changes.length > 0 && this.finish(this.changes[0])) {
+      this.changes.shift();
+      if (this.changes.length > 0) this.changes[0].since = this.setup.clock.now();
+    }
+    this.settling = false;
+  }
+
+  /** Whether the oldest change is done, or can no longer be. */
+  private finish(change: Change): boolean {
+    if (this.closed) change.reject(new PeerRoomError('gone'));
+    else if (!this.isHub()) change.reject(new PeerRoomError('conflict', 'not-hub'));
+    else if (change.successor === undefined) return this.finishRemoval(change);
+    else return this.finishNaming(change, change.successor);
+    return true;
+  }
+
+  private finishNaming(change: Change, peer: PeerId | null): boolean {
     const roster = this.need();
-    const over = this.closed || !this.isHub();
-    this.waiters = this.waiters.filter((waiter) => {
-      if (over || (waiter.successor && waiter.successor !== roster.successor)) {
-        waiter.reject(new PeerRoomError('cancelled'));
-        return false;
-      }
-      if (roster.successor && this.confirmed < waiter.n) return true;
-      waiter.resolve();
-      return false;
+    change.n ??= roster.n;
+    if (peer !== null && !this.hasConfirmed(peer, change.n)) {
+      if (this.guests.has(peer) && !this.isLate(change)) return false;
+      change.reject(new PeerRoomError('timeout', 'no-answer'));
+      return true;
+    }
+    if (roster.successor !== peer) {
+      roster.successor = peer;
+      this.share();
+    }
+    change.resolve();
+    return true;
+  }
+
+  private finishRemoval(change: Change): boolean {
+    const roster = this.need();
+    if (roster.successor && !this.hasConfirmed(roster.successor, change.n ?? 0)) {
+      if (!this.isLate(change)) return false;
+      // It may only be silent, and still have the old list. So it must not take over any more.
+      roster.successor = null;
+      this.share();
+    }
+    change.resolve();
+    return true;
+  }
+
+  private hasConfirmed = (id: PeerId, n: number): boolean => (this.guests.get(id)?.confirmed ?? 0) >= n;
+
+  private isLate = (change: Change): boolean => this.setup.clock.now() - change.since >= ANSWER_MS;
+
+  // ---- what the app hears
+
+  /** Later, and in order: no listener runs inside a call of the app, or before earlier news. */
+  private tell(item: () => void): void {
+    this.news.push(item);
+    if (this.telling) return;
+    this.telling = true;
+    queueMicrotask(() => {
+      while (this.news.length > 0) this.news.shift()!();
+      this.telling = false;
     });
   }
 
-  // ---- what the app hears
+  private showState(): void {
+    if (this.phase === 'joining' || this.phase === 'closed') return;
+    const isAlone = this.isHub() && !this.hasGuests() && this.setup.bus.service?.reached() === false;
+    const state = isAlone ? 'reconnecting' : this.phase;
+    if (state === this.toldState) return;
+    this.toldState = state;
+    this.tell(() => {
+      this.state = state;
+      callAll(this.stateListeners, state);
+    });
+  }
 
   private deliver(from: PeerId, body: string): void {
     if (this.waitingBytes + body.length > MAX_WAITING_BYTES) {
@@ -759,17 +894,9 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       this.overfull = true;
       return;
     }
-    this.waiting.push({ from, body });
     this.waitingBytes += body.length;
-    if (!this.draining) this.drain();
-  }
-
-  /** Not at once: the app may still be setting up, and React may subscribe twice. */
-  private drainSoon(): void {
-    if (this.draining || this.waiting.length === 0) return;
-    this.draining = true;
-    queueMicrotask(() => {
-      this.draining = false;
+    this.tell(() => {
+      this.waiting.push({ from, body });
       this.drain();
     });
   }
@@ -798,24 +925,36 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   }
 
   private publish(): void {
-    const { hub, members } = this.need();
+    const { hub: newest, members, successor } = this.need();
+    // The app hears of a new hub when this peer has reached it, not before.
+    const hub = this.phase === 'reconnecting' ? this.toldHub ?? newest : newest;
     const peers = members.map(({ id, link, away }): Peer => {
       if (id === this.me) return { id, state: 'connected', connection: 1 };
       // A guest's connection to the hub is its own; the hub knows about everyone else's.
       const isMyLink = id === hub && hub !== this.me;
-      const isAway = isMyLink ? this.phase !== 'connected' : away;
+      const isAway = this.phase !== 'connected' || (!isMyLink && away);
       return {
         id,
         state: isAway ? 'reconnecting' : 'connected',
-        connection: this.count(id, isMyLink ? this.link : link, isAway),
+        // What a guest gets from another one comes through its own connection, too.
+        connection: this.count(id, isMyLink ? this.link : this.isHub() ? link : this.link + link, isAway),
       };
     });
-    const same = JSON.stringify([peers, hub]) === JSON.stringify([this.peers, this.shownHub]);
-    this.peers = peers;
-    this.shownHub = hub;
-    if (!same) callAll(this.peersListeners, peers, hub);
+    const says = JSON.stringify([peers, hub, successor]);
+    if (says === this.toldPeers) return;
+    const isFirst = this.toldHub === null;
+    this.toldPeers = says;
+    this.toldHub = hub;
+    const show = () => Object.assign(this, { peers, hub, successor });
+    // Before the app has the room there is nobody to tell.
+    if (isFirst) show();
+    else {
+      this.tell(() => {
+        show();
+        callAll(this.peersListeners, peers, hub);
+      });
+    }
   }
-  private shownHub: PeerId | null = null;
 
   /** Numbers the connections that this app has seen: a new one never repeats or goes back. */
   private count(id: PeerId, link: string, isAway: boolean): number {
@@ -833,7 +972,6 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     const joining = this.phase === 'joining';
     this.stop();
     this.phase = 'closed';
-    this.waiting = [];
     this.settle();
     this.setup.onClosed?.({
       entered: !joining,
@@ -842,7 +980,16 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       secret: this.roster?.secret ?? this.setup.secret,
     });
     if (joining) this.enter.reject(refusal ?? new PeerRoomError('not-found', 'empty'));
-    else callAll(this.stateListeners, 'closed', why);
+    else {
+      const show = () => Object.assign(this, { state: 'closed', closedReason: why });
+      // Who leaves knows it. Otherwise it comes after what is still on its way to the app.
+      if (why === 'left') show();
+      this.tell(() => {
+        show();
+        this.news = [];
+        callAll(this.stateListeners, 'closed', why);
+      });
+    }
   }
 
   private stop(): void {

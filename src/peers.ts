@@ -30,8 +30,8 @@ export type {
 
 /**
  * Whether this page came with an invite to a peer room. `unknown` until the platform has answered;
- * `returning` when this tab was in the room before, for example before a reload. After `hub-lost`,
- * `full` or `network` it is `invited` again, so that an app can offer to try again.
+ * `returning` when this tab was in the room before: before a reload, or before it lost the room
+ * (`hub-lost`, `full`, `network`, `no-relay`), so that an app can offer to try again.
  */
 export type PeerInvite = 'unknown' | 'none' | 'invited' | 'returning';
 
@@ -81,7 +81,9 @@ export function openPeerRoom<M>(options: OpenPeerRoomOptions<M>): Promise<PeerRo
 
 /**
  * Join the peer room that this page was invited to, or was in before ({@link getPeerInvite}).
- * Call it from a click or a key press. Refuses with a {@link PeerRoomError}.
+ * Call it from a click or a key press; only a tab that has just reloaded may come back without one.
+ * While the person who sent the invite is away, the promise waits for them; `signal` gives up.
+ * Refuses with a {@link PeerRoomError}.
  */
 export function joinPeerRoom<M>(options: PeerRoomOptions<M>): Promise<PeerRoom<M>> {
   return enter(() => joinDevRoom(options), options.signal);

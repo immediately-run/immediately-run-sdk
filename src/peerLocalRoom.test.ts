@@ -219,10 +219,38 @@ describe('getting in', () => {
     expect(await refusal(net.join(options))).toBe('conflict/full');
   });
 
-  it('finds nobody when the hub is gone', async () => {
+  it('waits for a hub that is away, under the same click', async () => {
+    const hub = await net.open(options);
+    await net.hide(hub);
+    await net.advance(20_000);
+    const joining = net.join(options);
+    let isIn = false;
+    void joining.then(() => (isIn = true));
+    await net.advance(60_000);
+    expect(isIn).toBe(false);
+    await net.show(hub);
+    expect((await joining).hub).toBe(hub.me);
+  });
+
+  it('ends when the room is over: at once after a goodbye, else after ten minutes', async () => {
     const hub = await net.open(options);
     await net.crash(hub);
-    expect(await refusal(net.join(options))).toBe('not-found/empty');
+    const joining = refusal(net.join(options));
+    await net.advance(605_000);
+    expect(await joining).toBe('not-found/ended');
+
+    net = createPeerRoomNetwork();
+    (await net.open(options)).leave();
+    expect(await refusal(net.join(options))).toBe('not-found/ended');
+  });
+
+  it('is not possible any more when the hub comes back too late', async () => {
+    const hub = await net.open(options);
+    await net.hide(hub);
+    await net.advance(601_000);
+    await net.show(hub);
+    expect([hub.state, hub.closedReason]).toEqual(['closed', 'ended']);
+    expect(await refusal(net.join(options))).toBe('not-found/ended');
   });
 
   it('can be given up', async () => {
@@ -278,12 +306,135 @@ describe('removing', () => {
   });
 
   it('is for the hub only, and not for itself', async () => {
-    const { hub, a, b } = await three();
-    expect(await refusal(a.remove(b.me))).toBe('forbidden');
-    expect(await refusal(a.setOpen(false))).toBe('forbidden');
-    expect(await refusal(a.setSuccessor(null))).toBe('forbidden');
+    const { hub, a, b } = await three({ onHubLost: 'successor' });
+    expect(await refusal(a.remove(b.me))).toBe('conflict/not-hub');
+    expect(await refusal(a.setOpen(false))).toBe('conflict/not-hub');
+    expect(await refusal(a.setSuccessor(null))).toBe('conflict/not-hub');
     expect(await refusal(hub.remove(hub.me))).toBe('invalid-params');
-    expect(await refusal(hub.setSuccessor('nobody'))).toBe('invalid-params');
+    expect(await refusal(hub.setSuccessor('nobody'))).toBe('not-found/no-such-peer');
+  });
+
+  it('forgets everybody who is not there, so that nobody returns under an older id', async () => {
+    const { hub, a, b } = await three({ hubWaitMs: 90_000 });
+    // The same person was here as `a` first, and is `b` now.
+    await net.disconnect(a);
+    await net.advance(31_000);
+    expect(hub.peers.map((p) => p.id)).toEqual([hub.me, b.me]);
+    await hub.remove(b.me);
+    const old = states(a);
+    await net.reconnect(a);
+    await net.advance(60_000);
+    expect(hub.peers.map((p) => p.id)).toEqual([hub.me]);
+    expect(old.pop()).toBe('closed:old-link');
+  });
+});
+
+describe('the successor', () => {
+  const open = { onHubLost: 'successor', hubWaitMs: 10_000 } as const;
+
+  it('is told to the app once it holds, and ends with a change of hub', async () => {
+    const { hub, a, b } = await three(open);
+    const heard: Array<string | null> = [];
+    b.onPeers(() => heard.push(b.successor));
+    const naming = hub.setSuccessor(a.me);
+    expect(hub.successor).toBeNull();
+    await naming;
+    await net.settle();
+    expect([hub.successor, a.successor, b.successor, heard.pop()]).toEqual(Array(4).fill(a.me));
+    await net.crash(hub);
+    await net.advance(20_000);
+    expect([a.hub, a.successor, b.successor]).toEqual([a.me, null, null]);
+  });
+
+  it('is refused when it does not answer, and the one before stands', async () => {
+    const { hub, a, b } = await three(open);
+    await hub.setSuccessor(a.me);
+    await net.hide(b);
+    // It has to confirm the newest list, and has not seen this one.
+    await hub.setOpen(false);
+    const naming = refusal(hub.setSuccessor(b.me));
+    await net.advance(11_000);
+    expect(await naming).toBe('timeout/no-answer');
+    expect(hub.successor).toBe(a.me);
+  });
+
+  it('is withdrawn when a removal waits for it, and cannot bring the removed peer back', async () => {
+    const { hub, a, b } = await three(open);
+    await hub.setSuccessor(a.me);
+    await net.hide(a);
+    let isDone = false;
+    const removing = hub.remove(b.me).then(() => (isDone = true));
+    await net.advance(9000);
+    expect(isDone).toBe(false);
+    await net.advance(2000);
+    await removing;
+    expect(hub.successor).toBeNull();
+    await net.crash(hub);
+    await net.show(a);
+    await net.advance(60_000);
+    expect(a.closedReason).toBe('hub-lost');
+  });
+
+  it('follows the order of the calls', async () => {
+    const { hub, a, b } = await three(open);
+    await Promise.all([hub.setSuccessor(a.me), hub.setSuccessor(null), hub.setSuccessor(b.me)]);
+    expect(hub.successor).toBe(b.me);
+    // Named, and put out before it could matter.
+    await Promise.all([hub.setSuccessor(a.me), hub.remove(a.me)]);
+    expect(hub.successor).toBeNull();
+    await hub.setSuccessor(b.me);
+    await net.settle();
+    await net.crash(hub);
+    await net.advance(30_000);
+    expect(b.hub).toBe(b.me);
+    expect(a.closedReason).toBe('removed');
+  });
+
+  it('claims nothing after its own sleep, and is still in the room', async () => {
+    const { hub, a, b } = await three(open);
+    await hub.setSuccessor(a.me);
+    const [atA, atB] = [states(a), states(b)];
+    for (const sleeper of [a, b]) await net.hide(sleeper);
+    await net.advance(20_000);
+    for (const sleeper of [a, b]) await net.show(sleeper);
+    await net.advance(20_000);
+    for (const room of [hub, a, b]) {
+      expect(room.hub).toBe(hub.me);
+      expect(room.peers.map((p) => p.id)).toEqual([hub.me, a.me, b.me]);
+      expect(room.peers.every((p) => p.state === 'connected')).toBe(true);
+    }
+    expect([...atA, ...atB].filter((s) => s.startsWith('closed'))).toEqual([]);
+  });
+
+  it('goes on at once when it wakes up after a goodbye, or hears of it late', async () => {
+    for (const away of ['hide', 'disconnect'] as const) {
+      net = createPeerRoomNetwork();
+      const { hub, a, b } = await three({ ...open, hubWaitMs: 60_000 });
+      await hub.setSuccessor(a.me);
+      await net.settle();
+      await net[away](a);
+      hub.leave();
+      await net.advance(20_000);
+      expect(b.state).toBe('reconnecting');
+      await net[away === 'hide' ? 'show' : 'reconnect'](a);
+      await net.advance(2000);
+      expect([a.hub, b.hub, b.state]).toEqual([a.me, a.me, 'connected']);
+    }
+  });
+
+  it('is of no use in a room that closes with its hub', async () => {
+    const { hub, a } = await three();
+    expect(await refusal(hub.setSuccessor(a.me))).toBe('invalid-params');
+  });
+
+  it('leaves calls that wait with a clear answer', async () => {
+    const { hub, a, b } = await three(open);
+    await net.hide(a);
+    await hub.setOpen(false);
+    const naming = refusal(hub.setSuccessor(a.me));
+    hub.leave();
+    expect(await naming).toBe('gone');
+    expect(await refusal(hub.setSuccessor(b.me))).toBe('gone');
   });
 });
 
@@ -313,9 +464,9 @@ describe('losing the hub', () => {
     await net.advance(20_000);
     a.send({ t: 'meanwhile' });
     const late = net.join(options);
-    await expect(late).rejects.toMatchObject({ code: 'not-found', reason: 'empty' });
     const got = listen(hub);
     await net.show(hub);
+    await late;
     expect(got.map(([, m]) => m.t)).toEqual(['meanwhile']);
     expect(seen).toEqual([]);
     for (const room of [hub, a, b]) {
@@ -390,7 +541,7 @@ describe('losing the hub', () => {
       expect(room.hub).toBe(a.me);
       expect(room.peers.map((p) => p.state)).toEqual(['connected', 'connected', 'connected']);
     }
-    expect(await refusal(hub.setOpen(false))).toBe('forbidden');
+    expect(await refusal(hub.setOpen(false))).toBe('conflict/not-hub');
   });
 
   it('gives the place to nobody while the hub is still there', async () => {
@@ -401,7 +552,7 @@ describe('losing the hub', () => {
     const seen = states(a);
     await net.disconnect(a);
     await net.advance(50_000);
-    expect(seen).toEqual(['reconnecting', 'closed:hub-lost']);
+    expect(seen).toEqual(['reconnecting', 'closed:network']);
     expect([hub.hub, b.hub]).toEqual([hub.me, hub.me]);
   });
 
@@ -428,7 +579,61 @@ describe('the room object', () => {
     hub.send({ t: 'late' });
     await net.settle();
     expect(got).toEqual([]);
-    expect(await refusal(a.showInvite())).toBe('cancelled');
+    expect(await refusal(a.showInvite())).toBe('gone');
+  });
+
+  it('never calls a listener inside a call, and has the new values when it does', async () => {
+    const { hub, a } = await three();
+    const log: string[] = [];
+    hub.onPeers((peers) => log.push(`${peers.length} ${hub.peers.length}`));
+    hub.onState((state, why) => log.push(`${state} ${hub.state} ${why} ${hub.closedReason}`));
+    const removing = hub.remove(a.me);
+    expect(log).toEqual([]);
+    await removing;
+    expect(log).toEqual(['2 2']);
+    hub.leave();
+    expect([hub.state, hub.closedReason, log.length]).toEqual(['closed', 'left', 1]);
+    await net.settle();
+    expect(log.slice(1)).toEqual(['closed closed left left']);
+  });
+
+  it('counts connections for itself: a guest that comes back may have missed something from everybody', async () => {
+    const { hub, a, b } = await three();
+    await net.disconnect(a);
+    await net.reconnect(a);
+    const numbers = (room: PeerRoom<Msg>) => [hub, a, b].map((r) => see(room, r.me)?.connection);
+    expect([hub, a, b].map(numbers)).toEqual([
+      [1, 2, 1],
+      [2, 1, 2],
+      [1, 2, 1],
+    ]);
+  });
+
+  it('tells a hub that nobody can reach', async () => {
+    const hub = await net.open(options);
+    const a = await net.join(options);
+    const seen = states(hub);
+    await net.disconnect(hub);
+    expect(seen).toEqual(['reconnecting']);
+    await net.reconnect(hub);
+    await net.advance(2000);
+    expect(seen).toEqual(['reconnecting', 'connected']);
+    expect(a.state).toBe('connected');
+  });
+
+  it('tells of a new hub once, when it has been reached, with higher numbers', async () => {
+    const { hub, a, b } = await three({ onHubLost: 'successor', hubWaitMs: 10_000 });
+    await hub.setSuccessor(a.me);
+    await net.settle();
+    const told: Array<[string, string]> = [];
+    b.onPeers((_peers, id) => told.push([id, b.state]));
+    const before = b.peers.map((p) => p.connection);
+    await net.crash(hub);
+    await net.advance(30_000);
+    const hubs = told.map(([id]) => id);
+    expect(hubs.lastIndexOf(hub.me)).toBeLessThan(hubs.indexOf(a.me));
+    expect(b.hub).toBe(a.me);
+    expect(see(b, a.me)!.connection).toBeGreaterThan(before[1]);
   });
 
   it('can be left from inside its own listeners', async () => {

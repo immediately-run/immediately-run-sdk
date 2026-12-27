@@ -6,6 +6,8 @@ import {
   firstRoster,
   createLocalRoom,
   localToken,
+  release,
+  ROOM_OVER_MS,
   type LocalBus,
   type LocalClock,
   type LocalFrame,
@@ -18,15 +20,19 @@ import {
   type PeerId,
   type PeerRoomClosedReason,
   type PeerRoomOptions,
+  type PeerRoomReason,
 } from './peerTypes';
 
 const INVITE_KEY = 'ir-peer';
 const STORAGE_KEY = 'ir-peer-room';
-/** The platform forgets a room this long after its hub is gone. */
-const FORGOTTEN_MS = 10 * 60_000;
+const INVITE_STORAGE_KEY = 'ir-peer-invite';
 
-/** The ends after which the same invite may work again. */
-const TRY_AGAIN: ReadonlySet<PeerRoomClosedReason> = new Set(['hub-lost', 'full', 'network']);
+/** The ends that nobody decided. The tab keeps its place, so that an app can offer to try again. */
+const TRY_AGAIN: ReadonlySet<PeerRoomClosedReason> = new Set(['hub-lost', 'full', 'network', 'no-relay']);
+/** How long a tab that comes back without a click may wait for its hub. */
+const QUIET_MS = 2 * 60_000;
+/** The refusals after which trying again cannot help. */
+const NO_USE: ReadonlySet<PeerRoomReason> = new Set(['old-link', 'other-app', 'ended']);
 
 interface Invite {
   topic: string;
@@ -39,6 +45,8 @@ interface Remembered {
   me: PeerId;
   roster: LocalRoster;
   at: number;
+  /** The room was closed. Coming back then needs a click. */
+  isClosed?: boolean;
 }
 
 export type DevInviteState = 'none' | 'invited' | 'returning';
@@ -60,13 +68,20 @@ function takeInvite(from: Window): void {
   const { pathname, search } = from.location;
   from.history.replaceState(from.history.state, '', pathname + search + (rest ? `#${rest}` : ''));
   const [topic, secret] = mine.slice(INVITE_KEY.length + 1).split('.');
-  if (topic && secret) invite = { topic, secret };
+  if (topic && secret) keepInvite({ topic, secret });
+}
+
+/** The address bar no longer has it, so a reload would lose it. */
+function keepInvite(next: Invite | null): void {
+  invite = next;
+  store(INVITE_STORAGE_KEY, next);
 }
 
 function start(): void {
   const here = page();
   if (started || !here) return;
   started = true;
+  invite = stored<Invite>(INVITE_STORAGE_KEY);
   takeInvite(here);
   here.addEventListener('hashchange', () => {
     const before = invite;
@@ -75,24 +90,30 @@ function start(): void {
   });
 }
 
-function remembered(): Remembered | null {
+function stored<T>(key: string): T | null {
   try {
-    const text = page()?.sessionStorage.getItem(STORAGE_KEY);
-    const kept = text ? (JSON.parse(text) as Remembered) : null;
-    return kept && Date.now() - kept.at < FORGOTTEN_MS ? kept : null;
+    const text = page()?.sessionStorage.getItem(key);
+    return text ? (JSON.parse(text) as T) : null;
   } catch {
     return null;
   }
 }
 
-function remember(kept: Remembered | null): void {
+function store(key: string, value: unknown): void {
   try {
-    if (kept) page()?.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
-    else page()?.sessionStorage.removeItem(STORAGE_KEY);
+    if (value) page()?.sessionStorage.setItem(key, JSON.stringify(value));
+    else page()?.sessionStorage.removeItem(key);
   } catch {
     // Without storage, a reload starts over.
   }
 }
+
+function remembered(): Remembered | null {
+  const kept = stored<Remembered>(STORAGE_KEY);
+  return kept && Date.now() - kept.at < ROOM_OVER_MS ? kept : null;
+}
+
+const remember = (kept: Remembered | null): void => store(STORAGE_KEY, kept);
 
 export function devInviteState(): DevInviteState {
   start();
@@ -129,10 +150,12 @@ function busFor(topic: string): LocalBus {
   };
 }
 
+/** Undefined in a browser that cannot tell. */
+const hasClick = (): boolean | undefined => page()?.navigator.userActivation?.isActive;
+
 /** The platform refuses a room that no click asked for, so say so where it still works. */
 function warnWithoutClick(what: string): void {
-  const active = page()?.navigator.userActivation?.isActive;
-  if (active === false) {
+  if (hasClick() === false) {
     console.warn(`${what} was called without a click or a key press just before. The platform will refuse that.`);
   }
 }
@@ -140,7 +163,7 @@ function warnWithoutClick(what: string): void {
 function makeRoom<M>(
   options: PeerRoomOptions<M>,
   topic: string,
-  who: { me: PeerId; secret: string; roster?: LocalRoster },
+  who: { me: PeerId; secret: string; roster?: LocalRoster; quietUntil?: number },
   opening = false,
 ): LocalRoom<M> {
   const room = createLocalRoom<M>(
@@ -153,17 +176,27 @@ function makeRoom<M>(
       onChange: (roster) => remember({ topic, me: who.me, roster, at: Date.now() }),
       onClosed: ({ entered, why, refusal, secret }) => {
         stopWatching();
-        // Who did not get in may try again, except with a link that is no longer valid.
-        if (!entered && refusal !== 'old-link') return;
-        if (remembered()?.topic === topic) remember(null);
-        if (!invite || invite.topic === topic) {
-          // The place is gone. The invite stays where trying again can help, for a new peer.
-          invite = entered && TRY_AGAIN.has(why) ? { topic, secret } : null;
-        }
+        clearTimeout(waiting);
+        // Who did not get in may try again, unless that cannot help.
+        const isDone = entered ? !TRY_AGAIN.has(why) : refusal !== undefined && NO_USE.has(refusal);
+        const kept = remembered();
+        if (isDone) {
+          if (kept?.topic === topic) remember(null);
+          if (invite?.topic === topic) keepInvite(null);
+        } else if (entered && kept?.topic === topic) {
+          remember({ ...kept, roster: { ...kept.roster, secret }, isClosed: true });
+        } else return;
         announce();
       },
     },
     opening,
+  );
+  const waiting = setTimeout(() => {
+    console.info('peer room: waiting for the person who invited you. Their tab is closed, or not in the room.');
+  }, 3000);
+  void room.entered.then(
+    () => clearTimeout(waiting),
+    () => undefined,
   );
   const { document } = page() ?? {};
   const watch = () => room.setHidden(document?.hidden ?? false);
@@ -187,11 +220,23 @@ export function joinDevRoom<M>(options: PeerRoomOptions<M>): LocalRoom<M> {
   const kept = remembered();
   if (kept && (!invite || invite.topic === kept.topic)) {
     const { me, roster, topic } = kept;
-    if (roster.hub !== me) return makeRoom(options, topic, { me, secret: roster.secret });
-    if (roster.version !== options.version) throw new PeerRoomError('conflict', 'app-version');
+    if (kept.isClosed) warnWithoutClick('joinPeerRoom');
+    if (roster.hub !== me) {
+      const quietUntil = hasClick() === false ? Date.now() + QUIET_MS : undefined;
+      return makeRoom(options, topic, { me, secret: roster.secret, quietUntil });
+    }
+    if (roster.version !== options.version) {
+      // The guests run the old version, so this page cannot be their hub any more.
+      const bus = busFor(topic);
+      bus.post({ ...release(roster), by: localToken() });
+      bus.close();
+      remember(null);
+      announce();
+      throw new PeerRoomError('conflict', 'app-version');
+    }
     return makeRoom(options, topic, { me, secret: roster.secret, roster });
   }
-  if (!invite) throw new PeerRoomError('not-found', 'empty', 'There is no invite to follow');
+  if (!invite) throw new PeerRoomError('not-found', 'no-invite');
   warnWithoutClick('joinPeerRoom');
   return makeRoom(options, invite.topic, { me: localToken(), secret: invite.secret });
 }

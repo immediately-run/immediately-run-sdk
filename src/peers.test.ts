@@ -139,7 +139,7 @@ it('allows one room at a time, and finds it again after a hot reload', async () 
 
 it('refuses to join without an invite, and leaves the way free for opening', async () => {
   const peers = freshPage();
-  expect(await codeOf(peers.joinPeerRoom(options))).toBe('not-found/empty');
+  expect(await codeOf(peers.joinPeerRoom(options))).toBe('not-found/no-invite');
   expect(await codeOf(peers.openPeerRoom({ ...options, maxPeers: 1 }))).toBe('invalid-params');
   await expect(peers.openPeerRoom(options)).resolves.toBeDefined();
 });
@@ -155,7 +155,7 @@ it('gives up joining on a signal, and can follow the same invite again', async (
   expect(peers.getPeerInvite()).toBe('invited');
 });
 
-it('keeps the invite for another try when the hub is lost, but not when the guest leaves', async () => {
+it('keeps the place for another try when the hub is lost, but not when the guest leaves', async () => {
   const hubPage = freshPage();
   const hub = await hubPage.openPeerRoom({ ...options, hubWaitMs: 10_000 });
   const link = await inviteOf(hub);
@@ -175,8 +175,11 @@ it('keeps the invite for another try when the hub is lost, but not when the gues
   let passed = 0;
   jest.spyOn(Date, 'now').mockImplementation(() => start + (passed += 200));
   await until(() => heard.includes('hub-lost'));
-  sessionStorage.clear();
-  expect(loser.guestPage.getPeerInvite()).toBe('invited');
+  expect(loser.guestPage.getPeerInvite()).toBe('returning');
+  // An invite to another room comes first, and leaves with that room only.
+  location.hash = '#ir-peer=other.secret';
+  await until(() => loser.guestPage.getPeerInvite() === 'invited');
+  expect(freshPage().getPeerInvite()).toBe('invited');
 });
 
 it('forgets a link that is no longer valid', async () => {
@@ -188,6 +191,42 @@ it('forgets a link that is no longer valid', async () => {
   expect(await late.code).toBe('not-found/old-link');
   sessionStorage.clear();
   expect(late.page.getPeerInvite()).toBe('none');
+});
+
+it('ends the room when its hub comes back with another version of the app', async () => {
+  const hub = await freshPage().openPeerRoom(options);
+  const guest = await otherTab(await inviteOf(hub), (page) => page.joinPeerRoom(options));
+  const heard: string[] = [];
+  guest.onState((state, why) => heard.push(why ?? state));
+  channels[0].kill();
+  // The guest shares this session storage, and would write its own place into it.
+  const kept = JSON.parse(sessionStorage.getItem('ir-peer-room')!) as object;
+  sessionStorage.setItem('ir-peer-room', JSON.stringify({ ...kept, me: hub.me }));
+  const reloaded = freshPage();
+  expect(await codeOf(reloaded.joinPeerRoom({ ...options, version: 2 }))).toBe('conflict/app-version');
+  await until(() => heard.includes('hub-left'));
+  expect(guest.closedReason).toBe('hub-left');
+});
+
+it('comes back without a click, but waits for the hub for two minutes only', async () => {
+  Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const hub = await freshPage().openPeerRoom(options);
+    const link = await inviteOf(hub);
+    sessionStorage.clear();
+    history.replaceState(null, '', link);
+    await freshPage().joinPeerRoom(options);
+    killPages();
+    const reloaded = freshPage();
+    const joining = codeOf(reloaded.joinPeerRoom(options));
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now + 121_000);
+    expect(await joining).toBe('forbidden/needs-click');
+    expect(reloaded.getPeerInvite()).toBe('returning');
+  } finally {
+    Reflect.deleteProperty(navigator, 'userActivation');
+  }
 });
 
 it('brings a hub that reloads back as the same hub, until it leaves', async () => {
