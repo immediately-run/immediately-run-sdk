@@ -18,6 +18,19 @@
 // `addListener` type-filter, and `protocolRequest` round-trips — higher fidelity
 // than mocking `./sandboxUtils` wholesale.
 
+import {
+  checkPeerOptions,
+  firstRoster,
+  LOCAL_ROOM_TICK_MS,
+  createLocalRoom,
+  localToken,
+  type LocalBus,
+  type LocalFrame,
+  type LocalRoom,
+  type LocalRoster,
+} from './peerLocalRoom';
+import type { OpenPeerRoomOptions, PeerId, PeerRoom, PeerRoomOptions } from './peerTypes';
+
 /** A message pushed host → app, as it arrives on `onMessage`. */
 export interface HostMessage {
   type: string;
@@ -124,5 +137,195 @@ export function createMockHost(): MockHost {
     sent,
     protocolCalls,
     handlerCount: () => handlers.size,
+  };
+}
+
+/**
+ * Peers in one peer room in memory (`@immediately-run/sdk/peers`), for tests. Time stands still
+ * until a test moves it, so nothing depends on how fast the test runs:
+ *
+ *   const net = createPeerRoomNetwork();
+ *   const hub = await net.open({ version: 1, decode });
+ *   const guest = await net.join({ version: 1, decode });
+ *   guest.send({ t: 'hello' });
+ *   await net.settle();                 // the hub's listeners have run
+ *   await net.disconnect(guest);        // both sides see `reconnecting`
+ *   await net.reconnect(guest);         // and `connection` go up
+ */
+export interface PeerRoomNetwork {
+  /** Open the room. A network has one room; make another network for another room. */
+  open<M>(options: OpenPeerRoomOptions<M>): Promise<PeerRoom<M>>;
+  /** Join with the newest invite, or with the one that was valid before the last `remove`. */
+  join<M>(options: PeerRoomOptions<M>, how?: { oldInvite?: boolean }): Promise<PeerRoom<M>>;
+  /** Deliver every message that is on its way. */
+  settle(): Promise<void>;
+  /** Let time pass for the rooms, and deliver what is sent meanwhile. */
+  advance(ms: number): Promise<void>;
+  /** Cut a peer off from everybody, and wait until both sides have noticed. */
+  disconnect(peer: { readonly me: PeerId }): Promise<void>;
+  /** End a cut, and wait until the peer is back. */
+  reconnect(peer: { readonly me: PeerId }): Promise<void>;
+  /** End a peer without a goodbye, like a phone that dies. Its room object does nothing any more. */
+  crash(peer: { readonly me: PeerId }): Promise<void>;
+  /** Lose this share of the `fast` messages, from 0 to 1, evenly spread. */
+  loseFast(share: number): void;
+  /** How often an app has called `showInvite`, and with which routes. */
+  readonly invitesShown: ReadonlyArray<string | undefined>;
+}
+
+/** Taken early, so that a test's fake timers do not hold the network up. */
+const realSetTimeout = setTimeout;
+
+/** A page on the network in memory. */
+interface TestPage {
+  room: LocalRoom<unknown> | null;
+  cut: boolean;
+  listener: ((frame: LocalFrame) => void) | null;
+}
+
+/** Build an empty network. Nothing is global, so tests can use as many as they like. */
+export function createPeerRoomNetwork(): PeerRoomNetwork {
+  let now = 0;
+  let lossShare = 0;
+  let lossDebt = 0;
+  let newest: LocalRoster | null = null;
+  let oldSecret: string | null = null;
+  const pages = new Set<TestPage>();
+  const ticks = new Set<() => void>();
+  const invitesShown: Array<string | undefined> = [];
+  const wire: Array<{ from: TestPage; text: string }> = [];
+
+  const isLost = (frame: LocalFrame): boolean => {
+    if (frame.kind !== 'post' && frame.kind !== 'message') return false;
+    if (frame.lane !== 'fast') return false;
+    lossDebt += lossShare;
+    if (lossDebt < 1) return false;
+    lossDebt -= 1;
+    return true;
+  };
+
+  const settle = async (): Promise<void> => {
+    // Listeners and promises run in microtasks, and may send again. A macrotask lets them finish.
+    do {
+      while (wire.length > 0) {
+        const { from, text } = wire.shift()!;
+        for (const page of [...pages]) {
+          if (page !== from && !page.cut) page.listener?.(JSON.parse(text) as LocalFrame);
+        }
+      }
+      await new Promise<void>((resolve) => void realSetTimeout(resolve, 0));
+    } while (wire.length > 0);
+  };
+
+  const advance = async (ms: number): Promise<void> => {
+    const until = now + ms;
+    await settle();
+    while (now < until) {
+      now = Math.min(until, now + LOCAL_ROOM_TICK_MS);
+      for (const tick of [...ticks]) tick();
+      await settle();
+    }
+  };
+
+  const connectPage = (page: TestPage): LocalBus => ({
+    post: (frame) => {
+      if (!page.cut && !isLost(frame)) wire.push({ from: page, text: JSON.stringify(frame) });
+    },
+    listen: (listener) => {
+      page.listener = listener;
+      pages.add(page);
+    },
+    close: () => {
+      page.listener = null;
+      pages.delete(page);
+    },
+    // The part of the platform's meeting point: a hub that is still there keeps its place, and
+    // who cannot reach the meeting point cannot take it.
+    mayClaim: () =>
+      !page.cut && ![...pages].some((p) => p !== page && !p.cut && p.room !== null && p.room.me === p.room.hub),
+  });
+
+  const enter = async <M>(options: PeerRoomOptions<M>, secret: string, roster?: LocalRoster, me = localToken()) => {
+    const page: TestPage = { room: null, cut: false, listener: null };
+    const room = createLocalRoom<M>(
+      options,
+      {
+        me,
+        secret,
+        roster,
+        bus: connectPage(page),
+        clock: {
+          now: () => now,
+          every: (_ms, tick) => {
+            ticks.add(tick);
+            return () => void ticks.delete(tick);
+          },
+        },
+        showInvite: (_secret, route) => {
+          invitesShown.push(route);
+          return Promise.resolve();
+        },
+        onChange: (changed) => {
+          if (changed.hub !== me) return;
+          if (newest && newest.secret !== changed.secret) oldSecret = newest.secret;
+          newest = { ...changed };
+        },
+      },
+      roster !== undefined,
+    );
+    page.room = room as unknown as LocalRoom<unknown>;
+    let waiting = true;
+    const entered = room.entered.finally(() => {
+      waiting = false;
+    });
+    entered.catch(() => undefined);
+    options.signal?.addEventListener('abort', () => waiting && room.leave(), { once: true });
+    await settle();
+    while (waiting) await advance(LOCAL_ROOM_TICK_MS);
+    await entered;
+    return room;
+  };
+
+  const pageOf = (peer: { readonly me: PeerId }): TestPage => {
+    const page = [...pages].find((p) => p.room?.me === peer.me);
+    if (!page) throw new Error('This peer is not on this network, or its room is closed');
+    return page;
+  };
+
+  return {
+    invitesShown,
+    settle,
+    advance,
+    async open(options) {
+      if (newest) throw new Error('This network has a room already');
+      checkPeerOptions(options);
+      const me = localToken();
+      const secret = localToken();
+      return enter(options, secret, firstRoster(options, me, secret), me);
+    },
+    async join(options, { oldInvite = false } = {}) {
+      checkPeerOptions(options);
+      const secret = oldInvite ? oldSecret : newest?.secret;
+      if (!secret) throw new Error(oldInvite ? 'No invite has been replaced yet' : 'Open the room first');
+      return enter(options, secret);
+    },
+    async disconnect(peer) {
+      pageOf(peer).cut = true;
+      // Silence is noticed after five seconds.
+      await advance(6000);
+    },
+    async reconnect(peer) {
+      pageOf(peer).cut = false;
+      await advance(1000);
+    },
+    async crash(peer) {
+      pageOf(peer).room?.vanish();
+      await settle();
+    },
+    loseFast(share) {
+      if (!(share >= 0 && share <= 1)) throw new Error('share must be from 0 to 1');
+      lossShare = share;
+      lossDebt = 0;
+    },
   };
 }

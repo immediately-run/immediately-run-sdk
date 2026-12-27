@@ -802,7 +802,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.102.0\")",
+    "SDK_VERSION": "const(\"0.104.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1371,6 +1371,59 @@
     "absPath": "fn(1..1)",
     "joinPaths": "fn(0..1)"
   },
+  "peerDev": {
+    "DevInviteState": "union('invited'|'none'|'returning')",
+    "devInviteState": "fn(0..0)",
+    "joinDevRoom": "fn(1..1)",
+    "onDevInviteChange": "fn(1..1)",
+    "openDevRoom": "fn(1..1)"
+  },
+  "peerLocalRoom": {
+    "LOCAL_ROOM_TICK_MS": "const(500)",
+    "LocalBus": "interface(close(0..0), listen(1..1), mayClaim?(0..0), post(1..1))",
+    "LocalClock": "interface(every(2..2), now(0..0))",
+    "LocalFrame": "alias(FrameBody & { by: string; to?: string; })",
+    "LocalRoom": "interface(closed, entered, useOptions(1..1), vanish(0..0), version)",
+    "LocalRoomSetup": "interface(bus, clock, me, onChange?(1..1), onClosed?(1..1), roster?, secret, showInvite(2..2))",
+    "LocalRoster": "interface(epoch, hub, hubWaitMs, known, maxPeers, members, n, onHubLost, open, removed, secret, successor, version)",
+    "checkPeerOptions": "fn(1..1)",
+    "createLocalRoom": "fn(2..3)",
+    "firstRoster": "fn(3..3)",
+    "localToken": "fn(0..0)"
+  },
+  "peerTypes": {
+    "OpenPeerRoomOptions": "interface(hubWaitMs?, maxPeers?, onHubLost?)",
+    "Peer": "interface(connection, id, state)",
+    "PeerId": "alias(string)",
+    "PeerLane": "union('fast'|'reliable')",
+    "PeerRoom": "interface(hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1))",
+    "PeerRoomClosedReason": "union('hub-left'|'hub-lost'|'left'|'network'|'removed'|'replaced'|'revoked')",
+    "PeerRoomError": "class(code, reason?)",
+    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
+    "PeerRoomOptions": "interface(decode(1..1), signal?, version)",
+    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'full'|'no-connection'|'no-relay'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large')",
+    "PeerRoomState": "union('closed'|'connected'|'reconnecting')"
+  },
+  "peers": {
+    "OpenPeerRoomOptions": "interface(hubWaitMs?, maxPeers?, onHubLost?)",
+    "Peer": "interface(connection, id, state)",
+    "PeerId": "alias(string)",
+    "PeerInvite": "union('invited'|'none'|'returning'|'unknown')",
+    "PeerLane": "union('fast'|'reliable')",
+    "PeerRoom": "interface(hub, leave(0..0), me, onMessage(1..1), onPeers(1..1), onState(1..1), peers, remove(1..1), send(1..2), setOpen(1..1), setSuccessor(1..1), showInvite(0..1))",
+    "PeerRoomClosedReason": "union('hub-left'|'hub-lost'|'left'|'network'|'removed'|'replaced'|'revoked')",
+    "PeerRoomError": "class(code, reason?)",
+    "PeerRoomErrorCode": "union('cancelled'|'conflict'|'forbidden'|'invalid-params'|'not-found'|'timeout'|'unsupported')",
+    "PeerRoomOptions": "interface(decode(1..1), signal?, version)",
+    "PeerRoomReason": "union('app-version'|'closed'|'empty'|'full'|'no-connection'|'no-relay'|'old-link'|'other-app'|'platform-version'|'second-room'|'too-large')",
+    "PeerRoomState": "union('closed'|'connected'|'reconnecting')",
+    "currentPeerRoom": "fn(1..1)",
+    "getPeerInvite": "fn(0..0)",
+    "joinPeerRoom": "fn(1..1)",
+    "onPeerInviteChange": "fn(1..1)",
+    "openPeerRoom": "fn(1..1)",
+    "usePeerInvite": "fn(0..0)"
+  },
   "platformLink": {
     "PlatformLink": "fn(1..1)",
     "PlatformLinkProps": "interface(children?, path)",
@@ -1500,7 +1553,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.102.0\")",
+    "SDK_VERSION": "const(\"0.104.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1634,10 +1687,12 @@
     "HostMessage": "interface([index], type)",
     "MockHost": "interface(emit(1..1), handlerCount(0..0), install(0..1), protocolCalls, sent, stubProtocol(3..3), transport, uninstall(0..0))",
     "MockHostGlobalExtras": "interface(appMountPath?, protocolVersion?, runtimeVersion?)",
+    "PeerRoomNetwork": "interface(advance(1..1), crash(1..1), disconnect(1..1), invitesShown, join(1..2), loseFast(1..1), open(1..1), reconnect(1..1), settle(0..0))",
     "ProtocolCall": "interface(method, params, protocol)",
     "ProtocolResponder": "fn(1..1)",
     "SentMessage": "interface(data, type)",
-    "createMockHost": "fn(0..0)"
+    "createMockHost": "fn(0..0)",
+    "createPeerRoomNetwork": "fn(0..0)"
   },
   "theme": {
     "HostTheme": "union('dark'|'light')",
@@ -1713,7 +1768,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.102.0\")"
+    "SDK_VERSION": "const(\"0.104.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
