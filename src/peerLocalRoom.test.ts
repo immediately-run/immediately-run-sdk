@@ -187,6 +187,18 @@ describe('a connection that drops', () => {
     expect(see(hub, a.me)).toMatchObject({ state: 'connected', connection: 2 });
   });
 
+  it("ends with 'full' when others have taken the places meanwhile", async () => {
+    const hub = await net.open({ ...options, maxPeers: 2, hubWaitMs: 120_000 });
+    const a = await net.join(options);
+    const seen = states(a);
+    await net.disconnect(a);
+    await net.advance(31_000);
+    await net.join(options);
+    await net.reconnect(a);
+    expect(seen).toEqual(['reconnecting', 'closed:full']);
+    expect(see(hub, a.me)).toBeUndefined();
+  });
+
   it('does not end by silence alone', async () => {
     const { hub, a, b } = await three();
     await net.advance(300_000);
@@ -288,10 +300,49 @@ describe('losing the hub', () => {
     const { hub, a } = await three({ hubWaitMs: 90_000 });
     const seen = states(a);
     await net.crash(hub);
-    await net.advance(94_000);
+    await net.advance(87_000);
     expect(seen).toEqual(['reconnecting']);
-    await net.advance(3000);
+    await net.advance(4000);
     expect(seen).toEqual(['reconnecting', 'closed:hub-lost']);
+  });
+
+  it('keeps the connections of a hub that is out of sight', async () => {
+    const { hub, a, b } = await three();
+    const seen = states(a);
+    await net.hide(hub);
+    await net.advance(20_000);
+    a.send({ t: 'meanwhile' });
+    const late = net.join(options);
+    await expect(late).rejects.toMatchObject({ code: 'not-found', reason: 'empty' });
+    const got = listen(hub);
+    await net.show(hub);
+    expect(got.map(([, m]) => m.t)).toEqual(['meanwhile']);
+    expect(seen).toEqual([]);
+    for (const room of [hub, a, b]) {
+      expect(room.peers.slice(0, 3).map((p) => `${p.state} ${p.connection}`)).toEqual(Array(3).fill('connected 1'));
+    }
+    // Back in sight, it is missed as fast as any other.
+    await net.crash(hub);
+    await net.advance(7000);
+    expect(seen).toEqual(['reconnecting']);
+  });
+
+  it('waits no longer than hubWaitMs in all for a hub that is out of sight', async () => {
+    const { hub, a, b } = await three({ onHubLost: 'successor' });
+    await hub.setSuccessor(a.me);
+    await net.hide(hub);
+    await net.advance(27_000);
+    expect([a.hub, b.hub]).toEqual([hub.me, hub.me]);
+    await net.advance(6000);
+    expect([a.hub, b.hub]).toEqual([a.me, a.me]);
+    await net.show(hub);
+    await net.advance(6000);
+    expect(hub.hub).toBe(a.me);
+    // The new hub is not hidden.
+    const seen = states(b);
+    await net.crash(a);
+    await net.advance(7000);
+    expect(seen).toEqual(['reconnecting']);
   });
 
   it('takes everybody back when the hub was only asleep', async () => {

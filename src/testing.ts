@@ -157,7 +157,7 @@ export interface PeerRoomNetwork {
   open<M>(options: OpenPeerRoomOptions<M>): Promise<PeerRoom<M>>;
   /** Join with the newest invite, or with the one that was valid before the last `remove`. */
   join<M>(options: PeerRoomOptions<M>, how?: { oldInvite?: boolean }): Promise<PeerRoom<M>>;
-  /** Deliver every message that is on its way. */
+  /** Wait until every message that is on its way has arrived, and the answers to it. */
   settle(): Promise<void>;
   /** Let time pass for the rooms, and deliver what is sent meanwhile. */
   advance(ms: number): Promise<void>;
@@ -165,6 +165,13 @@ export interface PeerRoomNetwork {
   disconnect(peer: { readonly me: PeerId }): Promise<void>;
   /** End a cut, and wait until the peer is back. */
   reconnect(peer: { readonly me: PeerId }): Promise<void>;
+  /**
+   * Put a peer's page out of sight. It stands still, like the phone of somebody who answers a
+   * message. The guests of a hidden hub wait for it without a new connection.
+   */
+  hide(peer: { readonly me: PeerId }): Promise<void>;
+  /** The page is back, and gets what was sent to it meanwhile. */
+  show(peer: { readonly me: PeerId }): Promise<void>;
   /** End a peer without a goodbye, like a phone that dies. Its room object does nothing any more. */
   crash(peer: { readonly me: PeerId }): Promise<void>;
   /** Lose this share of the `fast` messages, from 0 to 1, evenly spread. */
@@ -180,6 +187,8 @@ const realSetTimeout = setTimeout;
 interface TestPage {
   room: LocalRoom<unknown> | null;
   cut: boolean;
+  /** While the page stands still: what has arrived for it. */
+  held: LocalFrame[] | null;
   listener: ((frame: LocalFrame) => void) | null;
 }
 
@@ -210,7 +219,10 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
       while (wire.length > 0) {
         const { from, text } = wire.shift()!;
         for (const page of [...pages]) {
-          if (page !== from && !page.cut) page.listener?.(JSON.parse(text) as LocalFrame);
+          if (page === from || page.cut) continue;
+          const frame = JSON.parse(text) as LocalFrame;
+          if (page.held) page.held.push(frame);
+          else page.listener?.(frame);
         }
       }
       await new Promise<void>((resolve) => void realSetTimeout(resolve, 0));
@@ -229,7 +241,10 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
 
   const connectPage = (page: TestPage): LocalBus => ({
     post: (frame) => {
-      if (!page.cut && !isLost(frame)) wire.push({ from: page, text: JSON.stringify(frame) });
+      if (page.cut || isLost(frame)) return;
+      wire.push({ from: page, text: JSON.stringify(frame) });
+      // Without this, `await hub.remove(id)` would wait for ever: it needs an answer.
+      if (wire.length === 1) realSetTimeout(() => void settle(), 0);
     },
     listen: (listener) => {
       page.listener = listener;
@@ -242,11 +257,12 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     // The part of the platform's meeting point: a hub that is still there keeps its place, and
     // who cannot reach the meeting point cannot take it.
     mayClaim: () =>
-      !page.cut && ![...pages].some((p) => p !== page && !p.cut && p.room !== null && p.room.me === p.room.hub),
+      !page.cut &&
+      ![...pages].some((p) => p !== page && !p.cut && !p.held && p.room !== null && p.room.me === p.room.hub),
   });
 
   const enter = async <M>(options: PeerRoomOptions<M>, secret: string, roster?: LocalRoster, me = localToken()) => {
-    const page: TestPage = { room: null, cut: false, listener: null };
+    const page: TestPage = { room: null, cut: false, held: null, listener: null };
     const room = createLocalRoom<M>(
       options,
       {
@@ -257,8 +273,9 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
         clock: {
           now: () => now,
           every: (_ms, tick) => {
-            ticks.add(tick);
-            return () => void ticks.delete(tick);
+            const tickAwake = () => page.held ?? tick();
+            ticks.add(tickAwake);
+            return () => void ticks.delete(tickAwake);
           },
         },
         showInvite: (_secret, route) => {
@@ -316,6 +333,20 @@ export function createPeerRoomNetwork(): PeerRoomNetwork {
     },
     async reconnect(peer) {
       pageOf(peer).cut = false;
+      await advance(1000);
+    },
+    async hide(peer) {
+      const page = pageOf(peer);
+      page.room?.setHidden(true);
+      await settle();
+      page.held ??= [];
+    },
+    async show(peer) {
+      const page = pageOf(peer);
+      const held = page.held ?? [];
+      page.held = null;
+      for (const frame of held) page.listener?.(frame);
+      page.room?.setHidden(false);
       await advance(1000);
     },
     async crash(peer) {

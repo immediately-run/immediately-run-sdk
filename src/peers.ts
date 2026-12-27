@@ -30,7 +30,8 @@ export type {
 
 /**
  * Whether this page came with an invite to a peer room. `unknown` until the platform has answered;
- * `returning` when this tab was in the room before, for example before a reload.
+ * `returning` when this tab was in the room before, for example before a reload. After `hub-lost`,
+ * `full` or `network` it is `invited` again, so that an app can offer to try again.
  */
 export type PeerInvite = 'unknown' | 'none' | 'invited' | 'returning';
 

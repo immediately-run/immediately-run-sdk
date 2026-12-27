@@ -55,6 +55,8 @@ export interface LocalRoster {
   maxPeers: number;
   onHubLost: 'close' | 'successor';
   hubWaitMs: number;
+  /** The hub's page is out of sight, so its silence means little. */
+  hubHidden: boolean;
 }
 
 type FrameBody =
@@ -100,8 +102,18 @@ export interface LocalRoomSetup {
   showInvite(secret: string, route: string | undefined): Promise<void>;
   /** The room's state has changed; a page that reloads needs the newest. */
   onChange?(roster: LocalRoster): void;
-  /** `entered` is false when this page never got in, and may try again. */
-  onClosed?(entered: boolean): void;
+  onClosed?(end: LocalRoomEnd): void;
+}
+
+/** How this page's part in a room ended. */
+export interface LocalRoomEnd {
+  /** False when this page never got in. */
+  entered: boolean;
+  why: PeerRoomClosedReason;
+  /** Why this page was not let in. */
+  refusal?: PeerRoomReason;
+  /** The newest invite that this page knows. */
+  secret: string;
 }
 
 export const localToken = (): string =>
@@ -132,6 +144,7 @@ export function firstRoster(options: OpenPeerRoomOptions<unknown>, me: PeerId, s
     maxPeers,
     onHubLost,
     hubWaitMs,
+    hubHidden: false,
   };
 }
 
@@ -189,6 +202,8 @@ export interface LocalRoom<M> extends PeerRoom<M> {
   readonly version: number;
   /** After a hot reload, the app's new code checks the messages. */
   useOptions(options: PeerRoomOptions<M>): void;
+  /** The page went out of sight, or is back. The guests of a hub that is hidden wait longer. */
+  setHidden(hidden: boolean): void;
   /** The page is gone, and says nothing. */
   vanish(): void;
 }
@@ -214,6 +229,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
   private startedAt: number;
   private tickedAt: number;
   private pingedAt = 0;
+  private hidden = false;
   private lostAt = 0;
 
   /** As a guest: the hub's page, and when it was last heard. */
@@ -361,6 +377,13 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.close('left');
   };
 
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    if (!this.isHub() || !this.isConnected() || this.need().hubHidden === hidden) return;
+    this.need().hubHidden = hidden;
+    this.share();
+  }
+
   vanish(): void {
     this.stop();
     this.phase = 'closed';
@@ -376,12 +399,18 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     if (this.phase === 'joining') this.tickJoining(now);
     else if (this.phase === 'reconnecting') this.tickReconnecting(now);
     else if (this.isHub()) this.tickHub(now);
-    else if (now - this.hubHeardAt > SILENCE_MS) this.lose(now);
+    // The wait for the hub counts once, from the start of its silence.
+    else if (now - this.hubHeardAt > this.patience()) this.lose(this.hubHeardAt);
     else if (now - this.pingedAt >= PING_MS) {
       this.pingedAt = now;
       this.toHub({ kind: 'ping' });
       this.setup.onChange?.(this.need());
     }
+  }
+
+  private patience(): number {
+    const { hubHidden, hubWaitMs } = this.need();
+    return hubHidden ? hubWaitMs : SILENCE_MS;
   }
 
   private startCountsAgain(now: number, gap: number): void {
@@ -534,8 +563,10 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     if (frame.kind === 'admit') this.onAdmit(frame);
     else if (frame.kind === 'refuse') {
       if (this.phase === 'joining') this.close('network', new PeerRoomError(frame.code, frame.reason));
-      // Refused on the way back: the place went to somebody else, or the hub has put us out.
-      else if (this.phase === 'reconnecting') this.close(frame.reason === 'old-link' ? 'removed' : 'hub-lost');
+      // Refused on the way back: the hub has put us out, or the place went to somebody else.
+      else if (this.phase === 'reconnecting') {
+        this.close(frame.reason === 'old-link' ? 'removed' : frame.reason === 'full' ? 'full' : 'hub-lost');
+      }
     } else if (this.phase === 'connected' && frame.by === this.hubPage) this.onHubNews(frame);
   }
 
@@ -648,6 +679,7 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
       }
     }
     this.phase = 'connected';
+    roster.hubHidden = this.hidden;
     this.setup.onChange?.(roster);
     this.post({ kind: 'hold', hub: this.me, epoch: roster.epoch });
     this.publish();
@@ -803,7 +835,12 @@ class LocalPeerRoom<M> implements LocalRoom<M> {
     this.phase = 'closed';
     this.waiting = [];
     this.settle();
-    this.setup.onClosed?.(!joining);
+    this.setup.onClosed?.({
+      entered: !joining,
+      why,
+      refusal: refusal?.reason,
+      secret: this.roster?.secret ?? this.setup.secret,
+    });
     if (joining) this.enter.reject(refusal ?? new PeerRoomError('not-found', 'empty'));
     else callAll(this.stateListeners, 'closed', why);
   }

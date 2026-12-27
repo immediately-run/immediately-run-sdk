@@ -155,6 +155,41 @@ it('gives up joining on a signal, and can follow the same invite again', async (
   expect(peers.getPeerInvite()).toBe('invited');
 });
 
+it('keeps the invite for another try when the hub is lost, but not when the guest leaves', async () => {
+  const hubPage = freshPage();
+  const hub = await hubPage.openPeerRoom({ ...options, hubWaitMs: 10_000 });
+  const link = await inviteOf(hub);
+  const enter = () => otherTab(link, (guestPage) => ({ guestPage, joined: guestPage.joinPeerRoom(options) }));
+
+  const leaver = enter();
+  (await leaver.joined).leave();
+  expect(leaver.guestPage.getPeerInvite()).toBe('none');
+
+  const loser = enter();
+  const room = await loser.joined;
+  const heard: string[] = [];
+  room.onState((state, why) => heard.push(why ?? state));
+  // The hub's page dies, and time passes.
+  channels[0].kill();
+  const start = Date.now();
+  let passed = 0;
+  jest.spyOn(Date, 'now').mockImplementation(() => start + (passed += 200));
+  await until(() => heard.includes('hub-lost'));
+  sessionStorage.clear();
+  expect(loser.guestPage.getPeerInvite()).toBe('invited');
+});
+
+it('forgets a link that is no longer valid', async () => {
+  const hub = await freshPage().openPeerRoom(options);
+  const link = await inviteOf(hub);
+  const { joined } = otherTab(link, (page) => ({ joined: page.joinPeerRoom(options) }));
+  await hub.remove((await joined).me);
+  const late = otherTab(link, (page) => ({ page, code: codeOf(page.joinPeerRoom(options)) }));
+  expect(await late.code).toBe('not-found/old-link');
+  sessionStorage.clear();
+  expect(late.page.getPeerInvite()).toBe('none');
+});
+
 it('brings a hub that reloads back as the same hub, until it leaves', async () => {
   const first = await freshPage().openPeerRoom(options);
   const id = first.me;

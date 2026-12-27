@@ -40,7 +40,15 @@ export interface Peer {
 export type PeerRoomState = 'connected' | 'reconnecting' | 'closed';
 
 /** Why a room closed. */
-export type PeerRoomClosedReason = 'left' | 'removed' | 'hub-left' | 'hub-lost' | 'revoked' | 'replaced' | 'network';
+export type PeerRoomClosedReason =
+  | 'left'
+  | 'removed'
+  | 'hub-left'
+  | 'hub-lost'
+  | 'full'
+  | 'revoked'
+  | 'replaced'
+  | 'network';
 
 /** An open peer room. */
 export interface PeerRoom<M> {

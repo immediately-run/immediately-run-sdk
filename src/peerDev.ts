@@ -12,12 +12,21 @@ import {
   type LocalRoom,
   type LocalRoster,
 } from './peerLocalRoom';
-import { PeerRoomError, type OpenPeerRoomOptions, type PeerId, type PeerRoomOptions } from './peerTypes';
+import {
+  PeerRoomError,
+  type OpenPeerRoomOptions,
+  type PeerId,
+  type PeerRoomClosedReason,
+  type PeerRoomOptions,
+} from './peerTypes';
 
 const INVITE_KEY = 'ir-peer';
 const STORAGE_KEY = 'ir-peer-room';
 /** The platform forgets a room this long after its hub is gone. */
 const FORGOTTEN_MS = 10 * 60_000;
+
+/** The ends after which the same invite may work again. */
+const TRY_AGAIN: ReadonlySet<PeerRoomClosedReason> = new Set(['hub-lost', 'full', 'network']);
 
 interface Invite {
   topic: string;
@@ -134,7 +143,7 @@ function makeRoom<M>(
   who: { me: PeerId; secret: string; roster?: LocalRoster },
   opening = false,
 ): LocalRoom<M> {
-  return createLocalRoom<M>(
+  const room = createLocalRoom<M>(
     options,
     {
       ...who,
@@ -142,16 +151,26 @@ function makeRoom<M>(
       clock,
       showInvite: (secret, route) => showDevInvite({ topic, secret }, route),
       onChange: (roster) => remember({ topic, me: who.me, roster, at: Date.now() }),
-      onClosed: (entered) => {
-        // Who did not get in may follow the same invite again.
-        if (!entered) return;
+      onClosed: ({ entered, why, refusal, secret }) => {
+        stopWatching();
+        // Who did not get in may try again, except with a link that is no longer valid.
+        if (!entered && refusal !== 'old-link') return;
         if (remembered()?.topic === topic) remember(null);
-        if (invite?.topic === topic) invite = null;
+        if (!invite || invite.topic === topic) {
+          // The place is gone. The invite stays where trying again can help, for a new peer.
+          invite = entered && TRY_AGAIN.has(why) ? { topic, secret } : null;
+        }
         announce();
       },
     },
     opening,
   );
+  const { document } = page() ?? {};
+  const watch = () => room.setHidden(document?.hidden ?? false);
+  const stopWatching = () => document?.removeEventListener('visibilitychange', watch);
+  document?.addEventListener('visibilitychange', watch);
+  watch();
+  return room;
 }
 
 export function openDevRoom<M>(options: OpenPeerRoomOptions<M>): LocalRoom<M> {
