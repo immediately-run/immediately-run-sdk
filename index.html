@@ -34,6 +34,14 @@ registers it, so routes can be conditional or data-derived), or a <code>routingS
 passed to <code>boot</code>. <code>path</code> accepts a template (<code>:slug</code>, <code>*</code>) compiled to an
 anchored regex, or a raw <code>RegExp</code> as an escape hatch. Read the match with
 <code>useRouteParams()</code> / <code>useRoute()</code>. Also <code>Router</code>, <code>navigate</code>, <code>useTinkerableLink</code>.</li>
+<li><code>peers</code> — live messages between people who run the same app at the same moment. <strong>It is a
+preview: immediately.run does not have peer rooms yet</strong>, so there <code>openPeerRoom</code> and
+<code>joinPeerRoom</code> refuse with a <code>PeerRoomError</code> whose code is <code>unsupported</code>. Under <code>vite dev</code>,
+tabs of one browser connect to each other, and <code>createPeerRoomNetwork</code> in <code>testing</code> gives
+tests rooms in memory. While the person who sent the invite is away, <code>joinPeerRoom</code> waits for
+them. After a lost connection, <code>getPeerInvite()</code> says <code>returning</code>, so an app can offer to try
+again; the reason is in <code>closedReason</code>. Only the subpath <code>@immediately-run/sdk/peers</code> exports
+it, not the root.</li>
 <li><code>runJob</code> (<code>job</code>) — run a UI-less module as a job: <code>runJob(handler)</code> calls the handler
 once with the event the host started it for, and reports its return or throw.</li>
 <li><code>MDXProvider</code> — the MDX context provider used by transformed <code>.mdx</code> files.</li>
