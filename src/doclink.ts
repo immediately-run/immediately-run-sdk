@@ -23,5 +23,9 @@ export interface CopyDoclinkError extends Error {
  * @throws {@link CopyDoclinkError} on refusal. Requires `route:read`. */
 export async function copyDoclink(record: Doclink): Promise<void> {
   const res = await protocolRequest(SCHEMES[PROTOCOL_DOCLINK], 'copy', [record]);
+  // The host schema can reject the record before the copy handler sees it.
+  if (res && typeof res === 'object' && 'code' in res && res.code === 'invalid-params') {
+    throwOnRefusal({ ...res, code: 'invalid' }, 'Invalid document link.');
+  }
   throwOnRefusal(res, 'Could not copy the link.');
 }

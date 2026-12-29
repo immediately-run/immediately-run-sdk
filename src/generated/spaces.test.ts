@@ -1,6 +1,6 @@
-jest.mock('./catalog', () => ({ invoke: jest.fn() }));
-import { invoke } from './catalog';
-import { describeEntries, listAllSpaces } from './generated/spaces';
+jest.mock('../catalog', () => ({ invoke: jest.fn() }));
+import { invoke } from '../catalog';
+import { describeEntries, listAllSpaces } from './spaces';
 
 it('keeps old-host rows unmarked and preserves visit data from a new host', async () => {
   const recent = { spaceId: 'b', lastVisitedAt: 123, changedSinceVisit: true };

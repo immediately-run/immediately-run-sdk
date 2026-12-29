@@ -12,3 +12,7 @@ it.each(['invalid', 'no-activation', 'forbidden', 'unsupported'])('preserves %s'
   jest.mocked(protocolRequest).mockResolvedValueOnce({ ok: false, code });
   await expect(copyDoclink(record)).rejects.toMatchObject({ code });
 });
+it('maps a schema rejection to the same invalid code as a bad path', async () => {
+  jest.mocked(protocolRequest).mockResolvedValueOnce({ ok: false, code: 'invalid-params' });
+  await expect(copyDoclink(record)).rejects.toMatchObject({ code: 'invalid' });
+});
