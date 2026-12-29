@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|
 | `listSpaces` | `spaces:list` | `spaces:app` | request | app | `SpaceInfo[]` |
 | `listAllSpaces` | `spaces:listAll` | `spaces:user` | request | — | `SpaceInfo[]` |
+| `describeEntries` | `spaces:describeEntries` | `spaces:user` | request | spaceId, paths | `SpaceEntryDescription[]` |
 | `getSpaceMembers` | `spaces:members` | `spaces:admin` | request | spaceId | `Member[]` |
 | `inviteToSpace` | `spaces:invite` | `spaces:admin` | request | spaceId, login, role | `void` |
 | `unshareSpace` | `spaces:unshare` | `spaces:admin` | request | spaceId, uid | `void` |

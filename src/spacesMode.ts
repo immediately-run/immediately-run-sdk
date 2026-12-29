@@ -91,6 +91,8 @@ export interface SpacesModeSpace {
 
 /** The host's view of this frame: where the user is, and which space that resolves to. */
 export interface SpacesModeState {
+  /** Time in ms before this visit, or null when no comparison is available. */
+  previousVisitAt: number | null;
   route: SpacesRoute;
   space: SpacesModeSpace | null;
 }
@@ -195,7 +197,10 @@ const parseState = (state: unknown): SpacesModeState | null | undefined => {
   if (!route) return undefined;
   const space = parseSpace(state.space);
   if (space === undefined) return undefined;
-  return { route, space };
+  const previousVisitAt = state.previousVisitAt ?? null;
+  if (previousVisitAt !== null && (typeof previousVisitAt !== 'number' || !Number.isSafeInteger(previousVisitAt)))
+    return undefined;
+  return { route, space, previousVisitAt };
 };
 
 // `initial: null` is the whole compatibility story, and it is deliberately NOT a synthetic

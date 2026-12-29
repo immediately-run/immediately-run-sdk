@@ -8,6 +8,10 @@
     "capability": "spaces:user"
   },
   {
+    "name": "spaces:describeEntries",
+    "capability": "spaces:user"
+  },
+  {
     "name": "spaces:members",
     "capability": "spaces:admin"
   },

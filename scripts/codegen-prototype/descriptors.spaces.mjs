@@ -26,9 +26,35 @@ export const types = {
       required: ['spaceId'],
       properties: {
         spaceId: { type: 'string' },
+        lastVisitedAt: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+        changedSinceVisit: { type: 'boolean' },
         role: { $ref: 'Role' },
         owner: { type: 'string' },
         name: { type: 'string' },
+      },
+    },
+  },
+  SpaceEntryDescription: {
+    description: 'Read-only opener choices in the same order as the requested paths.',
+    schema: {
+      type: 'object',
+      required: ['readOnly', 'openWith'],
+      properties: {
+        kind: { type: 'string' },
+        openerName: { type: 'string' },
+        readOnly: { const: true },
+        openWith: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['label', 'target'],
+            properties: {
+              label: { type: 'string' },
+              target: { type: 'string', enum: ['opener', 'files'] },
+            },
+          },
+        },
+        markerError: { type: 'string' },
       },
     },
   },
@@ -175,6 +201,24 @@ export const methods = [
     result: { type: 'array', items: { $ref: 'SpaceInfo' } },
     errors: SPACE_ERRORS,
     alias: { fn: 'listAllSpaces', positional: [] },
+    visitDefaults: true,
+  },
+  {
+    name: 'spaces:describeEntries',
+    capability: 'spaces:user',
+    kind: 'request',
+    doc: 'Describe up to 200 paths in a space without opening them or showing offers.',
+    params: {
+      type: 'object',
+      required: ['spaceId', 'paths'],
+      properties: {
+        spaceId: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' }, maxItems: 200 },
+      },
+    },
+    result: { type: 'array', items: { $ref: 'SpaceEntryDescription' } },
+    errors: [...SPACE_ERRORS, 'invalid'],
+    alias: { fn: 'describeEntries', positional: ['spaceId', 'paths'] },
   },
   {
     name: 'spaces:members',

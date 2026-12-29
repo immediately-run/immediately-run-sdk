@@ -22,6 +22,7 @@ export type { Role, SpaceInfo, Member, ResolvedUser, GrantRecord, Invite } from 
 export {
   listSpaces,
   listAllSpaces,
+  describeEntries,
   getSpaceMembers,
   inviteToSpace,
   unshareSpace,
@@ -44,6 +45,8 @@ export {
 } from './generated/spaces';
 export type {
   DeleteSpaceError,
+  DescribeEntriesError,
+  SpaceEntryDescription,
   RestoreSpaceError,
   LeaveSpaceError,
   RenameSpaceError,

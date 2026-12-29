@@ -41,9 +41,12 @@ const { family } = await import(pathToFileURL(resolve(here, descPath)).href);
 function tsType(schema) {
   if (!schema) return 'void';
   if (schema.$ref) return schema.$ref;
-  if (schema.const !== undefined) return strLit(schema.const);
+  if (schema.const !== undefined)
+    return typeof schema.const === 'string' ? strLit(schema.const) : JSON.stringify(schema.const);
   if (Array.isArray(schema.oneOf)) return schema.oneOf.map(tsType).join(' | ');
   switch (schema.type) {
+    case 'null':
+      return 'null';
     case 'void':
       return 'void';
     case 'unknown':
@@ -234,7 +237,10 @@ function emitWrappers() {
     } else {
       out.push(`export const ${fn} = withTry<[], ${resultType}, ${errType}>(`);
       out.push(`  (): Promise<${resultType}> =>`);
-      out.push(`    invoke<${resultType}>(${JSON.stringify(m.name)}, {}),`);
+      const defaults = m.visitDefaults
+        ? '.then(rows => rows.map(row => ({ ...row, lastVisitedAt: row.lastVisitedAt ?? null, changedSinceVisit: row.lastVisitedAt != null && row.changedSinceVisit === true })))'
+        : '';
+      out.push(`    invoke<${resultType}>(${JSON.stringify(m.name)}, {})${defaults},`);
       out.push(`  'unknown',`);
       out.push(`);`);
     }

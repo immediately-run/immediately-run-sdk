@@ -27,9 +27,20 @@ export type Role =
 /** Summary of a space, as returned by {@link listSpaces}. */
 export interface SpaceInfo {
   spaceId: string;
+  lastVisitedAt?: number | null;
+  changedSinceVisit?: boolean;
   role?: Role;
   owner?: string;
   name?: string;
+}
+
+/** Read-only opener choices in the same order as the requested paths. */
+export interface SpaceEntryDescription {
+  kind?: string;
+  openerName?: string;
+  readOnly: true;
+  openWith: ({ label: string; target: 'opener' | 'files' })[];
+  markerError?: string;
 }
 
 /** A member of a space (for the share/manage UI). */
@@ -107,7 +118,23 @@ export type ListAllSpacesError =
  */
 export const listAllSpaces = withTry<[], SpaceInfo[], ListAllSpacesError>(
   (): Promise<SpaceInfo[]> =>
-    invoke<SpaceInfo[]>("spaces:listAll", {}),
+    invoke<SpaceInfo[]>("spaces:listAll", {}).then(rows => rows.map(row => ({ ...row, lastVisitedAt: row.lastVisitedAt ?? null, changedSinceVisit: row.lastVisitedAt != null && row.changedSinceVisit === true }))),
+  'unknown',
+);
+
+export type DescribeEntriesError =
+  'auth-required' | 'cancelled' | 'forbidden' | 'not-found' | 'unsupported-scheme' | 'unknown' | 'invalid';
+
+/**
+ * Describe up to 200 paths in a space without opening them or showing
+ * offers.
+ *
+ * Capability: `spaces:user`. Catalog name: `spaces:describeEntries`.
+ * @throws `Error & { code: DescribeEntriesError }` on host refusal.
+ */
+export const describeEntries = withTry<[string, string[]], SpaceEntryDescription[], DescribeEntriesError>(
+  (spaceId: string, paths: string[]): Promise<SpaceEntryDescription[]> =>
+    invoke<SpaceEntryDescription[]>("spaces:describeEntries", { spaceId, paths }),
   'unknown',
 );
 
