@@ -49,6 +49,7 @@ const push = (msg: Record<string, unknown>) =>
   });
 
 const STATE: SpacesModeState = {
+  previousVisitAt: null,
   route: { spaceId: 'sp_1', activity: 'spaces', path: 'notes/today.mdx' },
   space: { id: 'sp_1', name: 'Team notes', role: 'writer', kind: 'shared', root: '/mnt/sp_1' },
 };
@@ -97,6 +98,7 @@ it('re-renders again on a SECOND push — it is a subscription, not a one-shot',
 
   expect(seen.length).toBeGreaterThan(afterFirst);
   expect(seen[seen.length - 1]).toEqual({
+    previousVisitAt: null,
     route: { spaceId: 'sp_2', activity: 'settings', section: 'sharing' },
     space: null,
   });

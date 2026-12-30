@@ -50,6 +50,7 @@ const push = (msg: Record<string, unknown>) => (listeners[SPACES_MODE] || []).fo
 /** The object site-main's `SandboxListener` will send. */
 const PAYLOAD: { state: SpacesModeState } = {
   state: {
+    previousVisitAt: 123,
     route: { spaceId: 'sp_1', activity: 'spaces', path: 'notes/today.mdx' },
     space: { id: 'sp_1', name: 'Team notes', role: 'writer', kind: 'shared', root: '/mnt/sp_1' },
   },
@@ -88,6 +89,7 @@ it('a well-formed push becomes the state', () => {
   mod.getSpacesMode();
   push(payload());
   expect(mod.getSpacesMode()).toEqual({
+    previousVisitAt: 123,
     route: { spaceId: 'sp_1', activity: 'spaces', path: 'notes/today.mdx' },
     space: { id: 'sp_1', name: 'Team notes', role: 'writer', kind: 'shared', root: '/mnt/sp_1' },
   });
@@ -104,6 +106,7 @@ it('carries every optional tail field the activities use', () => {
     }),
   );
   expect(mod.getSpacesMode()).toEqual({
+    previousVisitAt: null,
     route: { spaceId: 'sp_2', activity: 'people', member: 'uid_9', section: 'sharing', roomId: 'room_3' },
     space: null,
   });
@@ -116,13 +119,21 @@ it('spaceId null + activity inbox is the CROSS-SPACE inbox — the second null-s
   // The host's reserved `-` is URL grammar and must never appear as an id here.
   mod.getSpacesMode();
   push(payload({ state: { route: { spaceId: null, activity: 'inbox' }, space: null } }));
-  expect(mod.getSpacesMode()).toEqual({ route: { spaceId: null, activity: 'inbox' }, space: null });
+  expect(mod.getSpacesMode()).toEqual({
+    route: { spaceId: null, activity: 'inbox' },
+    space: null,
+    previousVisitAt: null,
+  });
 });
 
 it('a null space is a VALUE — the launcher with no space selected', () => {
   mod.getSpacesMode();
   push(payload({ state: { route: { spaceId: null, activity: 'spaces' }, space: null } }));
-  expect(mod.getSpacesMode()).toEqual({ route: { spaceId: null, activity: 'spaces' }, space: null });
+  expect(mod.getSpacesMode()).toEqual({
+    route: { spaceId: null, activity: 'spaces' },
+    space: null,
+    previousVisitAt: null,
+  });
 });
 
 it('a pushed null RETRACTS the state — the host can say "this frame has left the mode"', () => {
@@ -141,6 +152,20 @@ describe('a malformed push is IGNORED, leaving the last good value standing', ()
   // Never throw in the listener and never adopt a value nobody sent: every frame in the
   // mode reads this channel, so a bad push must not move any of them.
   const cases: Array<[string, Record<string, unknown>]> = [
+    [
+      'a string visit time',
+      { state: { route: { spaceId: 'x', activity: 'spaces' }, space: null, previousVisitAt: '123' } },
+    ],
+    [
+      'an unsafe visit time',
+      {
+        state: {
+          route: { spaceId: 'x', activity: 'spaces' },
+          space: null,
+          previousVisitAt: Number.MAX_SAFE_INTEGER + 1,
+        },
+      },
+    ],
     ['an unknown activity', { state: { route: { spaceId: 'x', activity: 'bogus' }, space: null } }],
     ['a non-string spaceId', { state: { route: { spaceId: 7, activity: 'spaces' }, space: null } }],
     ['a missing route', { state: { space: null } }],
