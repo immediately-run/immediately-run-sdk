@@ -181,7 +181,9 @@ function emitWrappers() {
     out.push('');
     out.push(jsdoc(m));
 
-    const resultType = tsType(m.result);
+    // The host may omit visit fields. The SDK supplies defaults on the inventory
+    // method, so both public call forms can promise a complete row.
+    const resultType = tsType(m.visitDefaults ?? m.result);
     const fn = m.alias.fn;
     const positional = m.alias.positional ?? [];
 
@@ -240,7 +242,7 @@ function emitWrappers() {
       const defaults = m.visitDefaults
         ? '.then(rows => rows.map(row => ({ ...row, lastVisitedAt: row.lastVisitedAt ?? null, changedSinceVisit: row.lastVisitedAt != null && row.changedSinceVisit === true })))'
         : '';
-      out.push(`    invoke<${resultType}>(${JSON.stringify(m.name)}, {})${defaults},`);
+      out.push(`    invoke<${tsType(m.result)}>(${JSON.stringify(m.name)}, {})${defaults},`);
       out.push(`  'unknown',`);
       out.push(`);`);
     }
@@ -259,7 +261,7 @@ function emitLlmsTxt() {
     const ret =
       m.kind === 'stream'
         ? `${m.event.$ref ?? 'event'} → ${m.result.$ref ?? tsType(m.result)}`
-        : tsType(m.result).replace(/\s+/g, ' ');
+        : tsType(m.visitDefaults ?? m.result).replace(/\s+/g, ' ');
     out.push(`| \`${m.alias.fn}\` | \`${m.name}\` | \`${m.capability}\` | ${m.kind} | ${params} | \`${ret}\` |`);
   }
   // The O3 compact note — ONE line, not a per-row duplicate: the `.try()` surface

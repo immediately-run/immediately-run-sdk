@@ -47,6 +47,7 @@ export type {
   DeleteSpaceError,
   DescribeEntriesError,
   SpaceEntryDescription,
+  SpaceInventoryEntry,
   RestoreSpaceError,
   LeaveSpaceError,
   RenameSpaceError,

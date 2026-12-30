@@ -152,6 +152,20 @@ describe('a malformed push is IGNORED, leaving the last good value standing', ()
   // Never throw in the listener and never adopt a value nobody sent: every frame in the
   // mode reads this channel, so a bad push must not move any of them.
   const cases: Array<[string, Record<string, unknown>]> = [
+    [
+      'a string visit time',
+      { state: { route: { spaceId: 'x', activity: 'spaces' }, space: null, previousVisitAt: '123' } },
+    ],
+    [
+      'an unsafe visit time',
+      {
+        state: {
+          route: { spaceId: 'x', activity: 'spaces' },
+          space: null,
+          previousVisitAt: Number.MAX_SAFE_INTEGER + 1,
+        },
+      },
+    ],
     ['an unknown activity', { state: { route: { spaceId: 'x', activity: 'bogus' }, space: null } }],
     ['a non-string spaceId', { state: { route: { spaceId: 7, activity: 'spaces' }, space: null } }],
     ['a missing route', { state: { space: null } }],

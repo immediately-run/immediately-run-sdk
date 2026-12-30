@@ -34,6 +34,16 @@ export interface SpaceInfo {
   name?: string;
 }
 
+/** A listAllSpaces row. Older hosts yield null for the visit time and false for the changed mark. */
+export interface SpaceInventoryEntry {
+  spaceId: string;
+  lastVisitedAt: number | null;
+  changedSinceVisit: boolean;
+  role?: Role;
+  owner?: string;
+  name?: string;
+}
+
 /** Read-only opener choices in the same order as the requested paths. */
 export interface SpaceEntryDescription {
   kind?: string;
@@ -116,14 +126,14 @@ export type ListAllSpacesError =
  * Capability: `spaces:user`. Catalog name: `spaces:listAll`.
  * @throws `Error & { code: ListAllSpacesError }` on host refusal.
  */
-export const listAllSpaces = withTry<[], SpaceInfo[], ListAllSpacesError>(
-  (): Promise<SpaceInfo[]> =>
+export const listAllSpaces = withTry<[], SpaceInventoryEntry[], ListAllSpacesError>(
+  (): Promise<SpaceInventoryEntry[]> =>
     invoke<SpaceInfo[]>("spaces:listAll", {}).then(rows => rows.map(row => ({ ...row, lastVisitedAt: row.lastVisitedAt ?? null, changedSinceVisit: row.lastVisitedAt != null && row.changedSinceVisit === true }))),
   'unknown',
 );
 
 export type DescribeEntriesError =
-  'auth-required' | 'cancelled' | 'forbidden' | 'not-found' | 'unsupported-scheme' | 'unknown' | 'invalid';
+  'auth-required' | 'cancelled' | 'forbidden' | 'not-found' | 'unsupported-scheme' | 'unknown' | 'invalid' | 'invalid-params';
 
 /**
  * Describe up to 200 paths in input order without opening them or showing

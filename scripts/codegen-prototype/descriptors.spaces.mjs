@@ -12,6 +12,15 @@
 // field is the ONE place a fact about `spaces:invite` lives — change `params` here
 // and the wrapper, its types, the catalog schema, and llms.txt all move together.
 
+const spaceProperties = {
+  spaceId: { type: 'string' },
+  lastVisitedAt: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+  changedSinceVisit: { type: 'boolean' },
+  role: { $ref: 'Role' },
+  owner: { type: 'string' },
+  name: { type: 'string' },
+};
+
 /** Shared named types (emitted once, referenced by `$ref`). These are the
  *  json-schema form of the interfaces hand-declared in `src/mounts.ts`. */
 export const types = {
@@ -24,14 +33,15 @@ export const types = {
     schema: {
       type: 'object',
       required: ['spaceId'],
-      properties: {
-        spaceId: { type: 'string' },
-        lastVisitedAt: { oneOf: [{ type: 'number' }, { type: 'null' }] },
-        changedSinceVisit: { type: 'boolean' },
-        role: { $ref: 'Role' },
-        owner: { type: 'string' },
-        name: { type: 'string' },
-      },
+      properties: spaceProperties,
+    },
+  },
+  SpaceInventoryEntry: {
+    description: 'A listAllSpaces row. Older hosts yield null for the visit time and false for the changed mark.',
+    schema: {
+      type: 'object',
+      required: ['spaceId', 'lastVisitedAt', 'changedSinceVisit'],
+      properties: spaceProperties,
     },
   },
   SpaceEntryDescription: {
@@ -201,7 +211,7 @@ export const methods = [
     result: { type: 'array', items: { $ref: 'SpaceInfo' } },
     errors: SPACE_ERRORS,
     alias: { fn: 'listAllSpaces', positional: [] },
-    visitDefaults: true,
+    visitDefaults: { type: 'array', items: { $ref: 'SpaceInventoryEntry' } },
   },
   {
     name: 'spaces:describeEntries',
@@ -217,7 +227,7 @@ export const methods = [
       },
     },
     result: { type: 'array', items: { $ref: 'SpaceEntryDescription' } },
-    errors: [...SPACE_ERRORS, 'invalid'],
+    errors: [...SPACE_ERRORS, 'invalid', 'invalid-params'],
     alias: { fn: 'describeEntries', positional: ['spaceId', 'paths'] },
   },
   {
