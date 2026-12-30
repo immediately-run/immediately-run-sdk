@@ -207,7 +207,7 @@ export const methods = [
     name: 'spaces:describeEntries',
     capability: 'spaces:user',
     kind: 'request',
-    doc: 'Describe up to 200 paths in a space without opening them or showing offers.',
+    doc: 'Describe up to 200 paths in input order without opening them or showing offers. Use the empty string for the space root.',
     params: {
       type: 'object',
       required: ['spaceId', 'paths'],

@@ -9,11 +9,11 @@
 // that. After R3-816 folded the pure copies, and R3-1089 folded `catalog.ts` (the helper
 // learned `retryAfter` for it — the fold's premise holds again), the count is:
 //
-//   **twenty-one CALL SITES across sixteen FILES** — `grep -n 'throwOnRefusal(' src/*.ts`,
+//   **twenty-two CALL SITES across seventeen FILES** — `grep -n 'throwOnRefusal(' src/*.ts`,
 //   minus the declaration here, minus `*.test.*`, and minus this census's own mention of
 //   the pattern (the recipe's literal matches it):
 //
-//   catalog.ts · dnd.ts · editor.ts · feed.ts · ipc.ts (×2) · mounts.ts (×3) · netFetch.ts ·
+//   catalog.ts · dnd.ts · doclink.ts · editor.ts · feed.ts · ipc.ts (×2) · mounts.ts (×3) · netFetch.ts ·
 //   openBundle.ts · openExternal.ts · openRepository.ts · recents.ts · secrets.ts ·
 //   spacesMode.ts · tasks.ts · theme.ts (×3) · vcs.ts
 //
@@ -42,7 +42,7 @@
 // normalisation, so blocks differing only in type names read as distinct.
 //
 // ---------------------------------------------------------------------------
-// THIS FILE'S OWN TEST IS LOAD-BEARING FOR ALL TWENTY SITES
+// THIS FILE'S OWN TEST IS LOAD-BEARING FOR ALL CALL SITES
 // ---------------------------------------------------------------------------
 //
 // Measured on this tree (2026-10-07, the take-over's re-run — the recipe, not the
@@ -125,9 +125,9 @@ export interface CodedRefusalError<C extends string = string> extends Error {
  * the code when it refused without one — a refusal is never reported as a success just
  * because it arrived under-specified.
  *
- * `code` and `message` must be STRINGS to be used. Twenty-three sites call this;
+ * `code` and `message` must be STRINGS to be used. Of the sites above,
  * **eighteen** had an inline copy it replaced (`spacesMode.ts` was written against the
- * helper in R3-708, `openBundle.ts` against it in R3-808, and `catalog.ts` folded in
+ * helper in R3-708, `openBundle.ts` in R3-808, `doclink.ts` in R3-711, and `catalog.ts` folded in
  * R3-1089 once the helper learned `retryAfter` — the one site R3-954's copy had kept
  * out). They tested for PRESENCE, in **three** shapes:
  *

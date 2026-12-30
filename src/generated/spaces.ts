@@ -126,8 +126,8 @@ export type DescribeEntriesError =
   'auth-required' | 'cancelled' | 'forbidden' | 'not-found' | 'unsupported-scheme' | 'unknown' | 'invalid';
 
 /**
- * Describe up to 200 paths in a space without opening them or showing
- * offers.
+ * Describe up to 200 paths in input order without opening them or showing
+ * offers. Use the empty string for the space root.
  *
  * Capability: `spaces:user`. Catalog name: `spaces:describeEntries`.
  * @throws `Error & { code: DescribeEntriesError }` on host refusal.

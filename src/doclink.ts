@@ -15,6 +15,7 @@ export interface Doclink {
   locus?: string;
 }
 
+/** Known refusal codes on a plain Error. A newer host may supply another string. */
 export interface CopyDoclinkError extends Error {
   code: 'invalid' | 'no-activation' | 'forbidden' | 'unsupported' | 'unknown';
 }
@@ -22,10 +23,12 @@ export interface CopyDoclinkError extends Error {
 /** Call from a user gesture. The host writes the link without disclosing the URL or granting access.
  * @throws {@link CopyDoclinkError} on refusal. Requires `route:read`. */
 export async function copyDoclink(record: Doclink): Promise<void> {
-  const res = await protocolRequest(SCHEMES[PROTOCOL_DOCLINK], 'copy', [record]);
+  const res: { ok?: unknown; code?: unknown } | null | undefined = await protocolRequest(
+    SCHEMES[PROTOCOL_DOCLINK],
+    'copy',
+    [record],
+  );
   // The host schema can reject the record before the copy handler sees it.
-  if (res && typeof res === 'object' && 'code' in res && res.code === 'invalid-params') {
-    throwOnRefusal({ ...res, code: 'invalid' }, 'Invalid document link.');
-  }
-  throwOnRefusal(res, 'Could not copy the link.');
+  const reply = res?.code === 'invalid-params' ? { ...res, code: 'invalid' } : res;
+  throwOnRefusal(reply, 'Could not copy the link.');
 }

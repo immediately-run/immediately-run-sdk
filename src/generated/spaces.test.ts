@@ -9,7 +9,7 @@ it('keeps old-host rows unmarked and preserves visit data from a new host', asyn
 });
 
 it('looks up entries in caller order with the space id', async () => {
-  const paths = ['wiki', 'notes'];
+  const paths = ['', 'wiki', 'notes', 'wiki'];
   const rows = paths.map((kind) => ({ kind, readOnly: true, openWith: [] }));
   jest.mocked(invoke).mockResolvedValueOnce(rows);
   expect(await describeEntries('a', paths)).toEqual(rows);
