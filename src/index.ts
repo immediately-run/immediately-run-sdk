@@ -48,6 +48,7 @@ export * from './feed';
 export * from './secrets';
 export * from './recents'; // R3-485: the gated recent-projects read (page.home)
 export * from './openRepository'; // R3-476: host-mediated open-in-a-new-tab (route:read)
+export * from './doclink';
 export * from './openExternal'; // R3-619: host-brokered outward-link open (link:open)
 export * from './openBundle'; // host-mediated open of a bundle in its own tab
 export * from './llm';
@@ -57,6 +58,7 @@ export * from './onFsChange';
 export * from './fs';
 export * from './debug';
 export * from './tasks';
+export * from './job';
 export * from './launch';
 export * from './runtime';
 export * from './irMarkers';

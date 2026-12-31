@@ -43,6 +43,16 @@ also reachable via subpaths (`@immediately-run/sdk/boot`, `@immediately-run/sdk/
   passed to `boot`. `path` accepts a template (`:slug`, `*`) compiled to an
   anchored regex, or a raw `RegExp` as an escape hatch. Read the match with
   `useRouteParams()` / `useRoute()`. Also `Router`, `navigate`, `useTinkerableLink`.
+- `peers` — live messages between people who run the same app at the same moment. **It is a
+  preview: immediately.run does not have peer rooms yet**, so there `openPeerRoom` and
+  `joinPeerRoom` refuse with a `PeerRoomError` whose code is `unsupported`. Under `vite dev`,
+  tabs of one browser connect to each other, and `createPeerRoomNetwork` in `testing` gives
+  tests rooms in memory. While the person who sent the invite is away, `joinPeerRoom` waits for
+  them. After a lost connection, `getPeerInvite()` says `returning`, so an app can offer to try
+  again; the reason is in `closedReason`. Only the subpath `@immediately-run/sdk/peers` exports
+  it, not the root.
+- `runJob` (`job`) — run a UI-less module as a job: `runJob(handler)` calls the handler
+  once with the event the host started it for, and reports its return or throw.
 - `MDXProvider` — the MDX context provider used by transformed `.mdx` files.
 - `sandboxTypes` — shared TypeScript types for the sandbox runtime.
 

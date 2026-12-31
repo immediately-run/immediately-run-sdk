@@ -12,6 +12,15 @@
 // field is the ONE place a fact about `spaces:invite` lives — change `params` here
 // and the wrapper, its types, the catalog schema, and llms.txt all move together.
 
+const spaceProperties = {
+  spaceId: { type: 'string' },
+  lastVisitedAt: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+  changedSinceVisit: { type: 'boolean' },
+  role: { $ref: 'Role' },
+  owner: { type: 'string' },
+  name: { type: 'string' },
+};
+
 /** Shared named types (emitted once, referenced by `$ref`). These are the
  *  json-schema form of the interfaces hand-declared in `src/mounts.ts`. */
 export const types = {
@@ -24,11 +33,38 @@ export const types = {
     schema: {
       type: 'object',
       required: ['spaceId'],
+      properties: spaceProperties,
+    },
+  },
+  SpaceInventoryEntry: {
+    description: 'A listAllSpaces row. Older hosts yield null for the visit time and false for the changed mark.',
+    schema: {
+      type: 'object',
+      required: ['spaceId', 'lastVisitedAt', 'changedSinceVisit'],
+      properties: spaceProperties,
+    },
+  },
+  SpaceEntryDescription: {
+    description: 'Read-only opener choices in the same order as the requested paths.',
+    schema: {
+      type: 'object',
+      required: ['readOnly', 'openWith'],
       properties: {
-        spaceId: { type: 'string' },
-        role: { $ref: 'Role' },
-        owner: { type: 'string' },
-        name: { type: 'string' },
+        kind: { type: 'string' },
+        openerName: { type: 'string' },
+        readOnly: { const: true },
+        openWith: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['label', 'target'],
+            properties: {
+              label: { type: 'string' },
+              target: { type: 'string', enum: ['opener', 'files'] },
+            },
+          },
+        },
+        markerError: { type: 'string' },
       },
     },
   },
@@ -175,6 +211,24 @@ export const methods = [
     result: { type: 'array', items: { $ref: 'SpaceInfo' } },
     errors: SPACE_ERRORS,
     alias: { fn: 'listAllSpaces', positional: [] },
+    visitDefaults: { type: 'array', items: { $ref: 'SpaceInventoryEntry' } },
+  },
+  {
+    name: 'spaces:describeEntries',
+    capability: 'spaces:user',
+    kind: 'request',
+    doc: 'Describe up to 200 paths in input order without opening them or showing offers. Use the empty string for the space root.',
+    params: {
+      type: 'object',
+      required: ['spaceId', 'paths'],
+      properties: {
+        spaceId: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' }, maxItems: 200 },
+      },
+    },
+    result: { type: 'array', items: { $ref: 'SpaceEntryDescription' } },
+    errors: [...SPACE_ERRORS, 'invalid', 'invalid-params'],
+    alias: { fn: 'describeEntries', positional: ['spaceId', 'paths'] },
   },
   {
     name: 'spaces:members',

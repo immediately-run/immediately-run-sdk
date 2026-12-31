@@ -8,13 +8,13 @@
 //  - CALLER: `invokeTask(task, params)` (Recipe B — a deferred reply the host
 //    holds open until the callee finishes). Delegate a file with `capFile(...)`:
 //    the host resolves it against YOUR grants and mints an attenuated chroot.
-//  - CALLEE: read `useTaskInput()`, then `completeTask(result)` / `cancelTask()`.
+//  - CALLEE: read `useTaskInput()` (or `onTaskInput()` outside React), then `completeTask(result)` / `cancelTask()`.
 //
 // OFF-HOST (plain `vite dev`, node/jsdom tests — no sandbox, no host transport):
 // importing this module is always safe (R3-421 — no subpath may throw at import
 // time), and the surface degrades instead of crashing: `getTaskInput()` /
 // `useTaskInput()` stay `null` forever (you are never a task callee without a
-// host), `completeTask` / `cancelTask` are no-ops, and `invokeTask` rejects with
+// host), an `onTaskInput` listener is never called, `completeTask` / `cancelTask` are no-ops, and `invokeTask` rejects with
 // a "no host transport" error. Under the @immediately-run/dev-fs substrate the
 // transport resolves but no task ever arrives — same observable behaviour.
 // The no-op is scoped to the ABSENCE of a host: when there IS one, a failed send
@@ -225,6 +225,16 @@ let latestInput: TaskInput | null = null;
 const inputListeners = new Set<(i: TaskInput) => void>();
 let inputListenerRegistered = false;
 
+/** Call one listener. A throw is reported and goes no further: a repeat of the input is not
+ *  announced again, so a listener skipped because an earlier one threw would never hear it. */
+const announceInput = (listener: (i: TaskInput) => void, input: TaskInput): void => {
+  try {
+    listener(input);
+  } catch (err) {
+    console.error('[immediately.run] a task-input listener threw.', err);
+  }
+};
+
 /**
  * Whether two deliveries carry the same input, compared by their JSON image. The host does
  * not check that params are JSON; the hosts' senders build them from strings and plain
@@ -267,7 +277,9 @@ const ensureInputListener = (): void => {
         // effect keyed on the input does not run again for a value that did not change.
         if (latestInput && sameTaskInput(latestInput, next)) return;
         latestInput = next;
-        inputListeners.forEach((l) => l(next));
+        // A snapshot: a listener added during this loop has had the input replayed to it
+        // already, and one removed during it must not hear any more.
+        for (const l of [...inputListeners]) if (inputListeners.has(l)) announceInput(l, next);
       });
     } catch {
       return; // off-host: the transport resolver threw — no host to listen on
@@ -301,6 +313,27 @@ ensureInputListener();
 export const getTaskInput = (): TaskInput | null => {
   ensureInputListener();
   return latestInput;
+};
+
+/**
+ * Subscribe to the task input without React. `listener` is called at once with the current
+ * input when there is one, then each time the task or its params change; a repeated
+ * delivery of the same input is not announced. Returns an unsubscribe function.
+ * Components should use {@link useTaskInput}. A listener that throws is reported on the
+ * console and does not stop the others.
+ *
+ * Off-host (plain `vite dev`) the listener is never called.
+ */
+export const onTaskInput = (listener: (input: TaskInput) => void): (() => void) => {
+  // Before subscribing, so an input that arrives during this call is announced once.
+  ensureInputListener();
+  // Wrapped so that each subscription is its own, even for a function subscribed twice.
+  const l = (i: TaskInput) => listener(i);
+  inputListeners.add(l);
+  if (latestInput) announceInput(l, latestInput);
+  return () => {
+    inputListeners.delete(l);
+  };
 };
 
 /**
