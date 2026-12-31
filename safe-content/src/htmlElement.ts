@@ -8,22 +8,54 @@
 import type { SafeMdastNode } from './parseSafeMdast';
 import { sanitizeUrl } from './sanitizeUrl';
 
-const TAGS = new Set(
-  (
-    'a blockquote br code del em h1 h2 h3 h4 h5 h6 hr img input li ol p pre section strong sup ' +
-    'table tbody td th thead tr ul'
-  ).split(' '),
-);
+const TAG_NAMES = [
+  'a',
+  'blockquote',
+  'br',
+  'code',
+  'del',
+  'em',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'img',
+  'input',
+  'li',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'strong',
+  'sup',
+  'table',
+  'tbody',
+  'td',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+] as const;
+
+/** Intrinsic elements that the safe Markdown renderer can produce. */
+export type MarkdownTag = (typeof TAG_NAMES)[number];
+const TAGS: ReadonlySet<string> = new Set(TAG_NAMES);
+const isMarkdownTag = (tag: unknown): tag is MarkdownTag => typeof tag === 'string' && TAGS.has(tag);
 
 /** The tag to build for an `element` node, or `undefined` when it is not one Markdown makes. */
-export const htmlTag = (node: SafeMdastNode): string | undefined =>
-  typeof node.tagName === 'string' && TAGS.has(node.tagName) ? node.tagName : undefined;
+export const htmlTag = (node: SafeMdastNode): MarkdownTag | undefined =>
+  isMarkdownTag(node.tagName) ? node.tagName : undefined;
 
 type Convert = (value: unknown) => unknown;
 
 const text: Convert = (v) => (typeof v === 'string' ? v : undefined);
-const flag: Convert = (v) => (typeof v === 'boolean' ? v : undefined);
-const count: Convert = (v) => (typeof v === 'number' ? v : undefined);
+// The compiled path omits false boolean attributes, including unchecked tasks.
+const flag: Convert = (v) => (v === true ? true : undefined);
+// The compiled JSX emits ordered-list starts as string attributes.
+const count: Convert = (v) => (typeof v === 'number' ? String(v) : undefined);
 // hast keeps a space-separated attribute as a list.
 const words: Convert = (v) => (Array.isArray(v) ? v.join(' ') : undefined);
 const mark: Convert = (v) => (v === true || v === '' ? v : undefined);

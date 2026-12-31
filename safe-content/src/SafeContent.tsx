@@ -69,12 +69,12 @@ export function SafeContent({ source, format, fallback = null, onError, ...optio
   }, [source, format]);
 
   // `renderMdast` is pure; memoise on the tree + the option identities the caller
-  // passes. (Callers should memoise `components`/`resolveWikiLink` themselves for a
+  // passes. (Callers should memoise option values themselves for a
   // stable identity; changing them re-renders, which is correct.)
   const rendered = useMemo(
     () => (tree ? renderMdast(tree, options) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, options.components, options.resolveWikiLink],
+    [tree, options.components, options.markdownComponents, options.resolveWikiLink],
   );
 
   return tree ? rendered : fallback;

@@ -1,6 +1,6 @@
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, Fragment, type ComponentType, type JSX, type ReactNode } from 'react';
 import { sanitizeUrl } from './sanitizeUrl';
-import { holdsNoText, htmlProps, htmlTag } from './htmlElement';
+import { holdsNoText, htmlProps, htmlTag, type MarkdownTag } from './htmlElement';
 import { splitWikiLinks, type WikiLinkToken } from './wikilink';
 import { resolveLinkTarget } from '@immediately-run/mdx-plugins';
 import type { SafeMdastNode, SafeMdxAttribute } from './parseSafeMdast';
@@ -39,9 +39,18 @@ export interface SafeContentComponents {
   [tag: string]: React.ComponentType<Record<string, string>>;
 }
 
+/** Host overrides for Markdown elements. The compiler emits `ol.start` as a string. */
+export type SafeContentMarkdownComponents = {
+  [Tag in MarkdownTag]?: ComponentType<
+    Tag extends 'ol' ? Omit<JSX.IntrinsicElements['ol'], 'start'> & { start?: string } : JSX.IntrinsicElements[Tag]
+  >;
+};
+
 export interface RenderMdastOptions {
-  /** The component registry for `<Component/>` syntax. Absent ⇒ all JSX tags inert. */
+  /** Registry for literal JSX and plugin components. Also provides the legacy `a`/`img` overrides. */
   components?: SafeContentComponents;
+  /** Intrinsic tag overrides in Markdown mode. These take precedence over `components.a` and `components.img`. */
+  markdownComponents?: SafeContentMarkdownComponents;
   /**
    * Resolve a wikilink target to an href, **within the granted mount only** — a pure,
    * synchronous, mount-scoped lookup that MUST NOT fetch or reach out of the mount.
@@ -94,8 +103,10 @@ const nextKey = () => `sc-${keyCounter++}`;
  * exactly this reason, and the compiled-MDX path has always honoured that component; the
  * safe path silently ignored it, so one document behaved differently on the two renderers.
  */
-function elementFor(tag: 'a' | 'img', components: RenderMdastOptions['components']): React.ElementType {
-  return (components?.[tag] as React.ElementType) ?? tag;
+function elementFor(tag: 'a' | 'img', opts: RenderState): React.ElementType {
+  return (
+    (opts.markdown ? opts.markdownComponents?.[tag] : undefined) ?? (opts.components?.[tag] as React.ElementType) ?? tag
+  );
 }
 
 /** Render a wikilink token via the in-mount resolver, or inert text when it can't
@@ -110,11 +121,7 @@ function renderWiki(token: WikiLinkToken, opts: RenderState): ReactNode {
   const href = opts.resolveWikiLink?.(token.target);
   const safe = href !== undefined ? sanitizeUrl(href) : undefined;
   if (safe === undefined) return label; // inert text — unresolved or out-of-mount
-  return createElement(
-    elementFor('a', opts.components),
-    { href: safe, 'data-wikilink': token.target, key: nextKey() },
-    label,
-  );
+  return createElement(elementFor('a', opts), { href: safe, 'data-wikilink': token.target, key: nextKey() }, label);
 }
 
 /** Render a `text` node, splitting any `[[…]]` wikilinks out of it. */
@@ -148,7 +155,11 @@ function renderElement(node: SafeMdastNode, opts: RenderState, key: string): Rea
     return createElement(Fragment, { key }, props.alt as string | undefined);
   }
   const inner = holdsNoText(tag) ? children.filter((child) => typeof child !== 'string') : children;
-  return createElement((opts.components?.[tag] as React.ElementType) ?? tag, { key, ...props }, ...inner);
+  const Element =
+    tag === 'a' || tag === 'img'
+      ? elementFor(tag, opts)
+      : (opts.markdown ? opts.markdownComponents?.[tag] : undefined) ?? tag;
+  return createElement(Element as React.ElementType, { key, ...props }, ...inner);
 }
 
 // Standard mdast block/inline nodes → a FIXED, safe React element. We control every
@@ -206,7 +217,7 @@ function renderNode(node: SafeMdastNode, opts: RenderState, index = 0): ReactNod
       // A rejected scheme → render the link TEXT only (inert), never an <a href>.
       if (href === undefined) return createElement(Fragment, { key }, ...renderChildren(node, opts));
       return createElement(
-        elementFor('a', opts.components),
+        elementFor('a', opts),
         { key, href, title: node.title ?? undefined },
         ...renderChildren(node, opts),
       );
@@ -214,7 +225,7 @@ function renderNode(node: SafeMdastNode, opts: RenderState, index = 0): ReactNod
     case 'image': {
       const src = sanitizeUrl(node.url);
       if (src === undefined) return node.alt ? createElement(Fragment, { key }, node.alt) : null;
-      return createElement(elementFor('img', opts.components), {
+      return createElement(elementFor('img', opts), {
         key,
         src,
         alt: node.alt ?? '',

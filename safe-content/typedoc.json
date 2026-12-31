@@ -1,5 +1,6 @@
 {
   "entryPoints": ["src/index.ts"],
   "tsconfig": "tsconfig.json",
+  "intentionallyNotExported": ["MarkdownTag"],
   "json": "docs/api.json"
 }

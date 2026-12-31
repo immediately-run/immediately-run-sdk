@@ -12,18 +12,21 @@ import { transformSync } from 'esbuild';
 import { compileMdx } from '@immediately-run/transpiler';
 import { FrontmatterError } from '../src/markdownTree';
 import { parseSafeMdast, type ParseSafeMdastOptions } from '../src/parseSafeMdast';
-import { renderMdast, type SafeContentComponents } from '../src/renderMdast';
+import { renderMdast, type RenderMdastOptions, type SafeContentComponents } from '../src/renderMdast';
 
 // Each component prints its name and props, so a missing or a changed prop shows.
-const printed = (name: string) => (props: Record<string, unknown>) => {
+const printed = (name: string) => (props: { children?: ReactNode }) => {
   const { children, ...rest } = props;
-  return createElement('ir-component', { name, 'data-props': JSON.stringify(rest) }, children as ReactNode);
+  return createElement('ir-component', { name, 'data-props': JSON.stringify(rest) }, children);
 };
-const components = Object.fromEntries(
-  ['Admonition', 'WikiLink', 'HeadingAnchor', 'Widget'].map((name) => [name, printed(name)]),
-) as unknown as SafeContentComponents;
+const components: SafeContentComponents = {
+  Admonition: printed('Admonition'),
+  WikiLink: printed('WikiLink'),
+  HeadingAnchor: printed('HeadingAnchor'),
+  Widget: printed('Widget'),
+};
 
-async function compiled(source: string, map = components): Promise<string> {
+async function compiled(source: string, map: Record<string, unknown> = components): Promise<string> {
   const { code } = transformSync(await compileMdx(source, '/page.md'), {
     loader: 'jsx',
     jsx: 'automatic',
@@ -35,8 +38,12 @@ async function compiled(source: string, map = components): Promise<string> {
   return renderToStaticMarkup(createElement(module.exports.default));
 }
 
-async function safe(source: string, options: ParseSafeMdastOptions, map = components): Promise<string> {
-  return renderToStaticMarkup(renderMdast(await parseSafeMdast(source, options), { components: map }));
+async function safe(
+  source: string,
+  options: ParseSafeMdastOptions,
+  overrides: RenderMdastOptions = {},
+): Promise<string> {
+  return renderToStaticMarkup(renderMdast(await parseSafeMdast(source, options), { components, ...overrides }));
 }
 
 const markdown: ParseSafeMdastOptions = { format: 'md' };
@@ -52,6 +59,7 @@ const CASES: Record<string, string> = {
   frontmatter: '---\ntitle: "A: b"\ntags: [x]\n---\n\n# Heading\n',
   'frontmatter with sectionIds: false': '---\nsectionIds: false\n---\n## 1.2 Scope\n',
   'frontmatter that is a list': '---\n- a\n---\nbody',
+  'an excerpt after frontmatter that is a list': '---\n- a\n---\nshort\n\n<More />\n\nlong',
   'an excerpt': '---\na: 1\n---\nshort\n\n<More />\n\nlong',
   'a rule at the top that is not frontmatter': '---\n\ntext\n',
   'literal braces': 'a {b} {1 + 1} `{c}` {/* d */} <T {e}> <p title={f}>',
@@ -81,11 +89,29 @@ describe('Markdown mode renders what the compiled page renders', () => {
   });
 
   it("uses the host's component for any tag, as the compiled page does", async () => {
-    const map = { ...components, pre: printed('pre'), td: printed('td'), a: printed('a') } as SafeContentComponents;
+    const markdownComponents = { pre: printed('pre'), td: printed('td'), a: printed('a') };
     const source = `${CASES['a table']}\n\n${CASES.code}\n\n${CASES['reference links']}`;
-    const html = await safe(source, markdown, map);
-    expect(html).toBe(await compiled(source, map));
+    const html = await safe(source, markdown, { markdownComponents });
+    expect(html).toBe(await compiled(source, { ...components, ...markdownComponents }));
     expect(html).toContain('name="pre"');
+  });
+
+  it('passes compiled prop values to typed host overrides, omitting unchecked attributes', async () => {
+    const markdownComponents: NonNullable<RenderMdastOptions['markdownComponents']> = {
+      ol: ({ start, children }) => createElement('ol', { 'data-start': start?.trim() }, children),
+      input: (props) => {
+        const checked: boolean | undefined = props.checked;
+        return createElement('span', { 'data-checked': Object.hasOwn(props, 'checked') ? String(checked) : 'omitted' });
+      },
+      td: ({ style, children }) => createElement('td', { 'data-align': style?.textAlign }, children),
+    };
+    const source = '3. [ ] a\n4. [x] b\n\n| a |\n| :- |\n| b |';
+    const html = await safe(source, markdown, { markdownComponents });
+    expect(html).toBe(await compiled(source, markdownComponents));
+    expect(html).toContain('data-start="3"');
+    expect(html).toContain('data-checked="omitted"');
+    expect(html).toContain('data-checked="true"');
+    expect(html).toContain('data-align="left"');
   });
 
   it('fails on frontmatter that is not valid YAML, as the compiler does', async () => {

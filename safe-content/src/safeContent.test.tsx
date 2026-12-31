@@ -493,6 +493,19 @@ describe('SafeContent — Markdown mode and failures (R3-1417)', () => {
     unmount();
   });
 
+  it('updates Markdown overrides and still accepts a legacy image override', async () => {
+    const props: SafeContentProps = {
+      source: '![Diagram](diagram.png)',
+      format: 'md',
+      components: { img: ({ src }) => <span>mount:{src}</span> },
+    };
+    const { container, show, unmount } = await mount(props);
+    await settled(() => expect(container.textContent).toBe('mount:diagram.png'));
+    await show({ ...props, markdownComponents: { img: ({ alt }) => <span>{alt}</span> } });
+    expect(container.textContent).toBe('Diagram');
+    unmount();
+  });
+
   it('a failure of a source that was replaced meanwhile is not reported', async () => {
     const onError = vi.fn();
     const container = document.createElement('div');

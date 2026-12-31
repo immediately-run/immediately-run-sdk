@@ -18,13 +18,26 @@ tag that is not closed is then a parse error, which many plain READMEs run into.
 that the platform would compile as `.md`, ask for Markdown:
 
 ```tsx
-<SafeContent source={readme} format="md" components={components} onError={() => setAsText(true)} />
+<SafeContent
+  source={readme}
+  format="md"
+  components={components}
+  markdownComponents={{ td: ({ style, children }) => <td style={style}>{children}</td> }}
+  onError={() => setAsText(true)}
+/>
 ```
 
 The output is the same as that of the compiled `.md` page: the frontmatter is taken off, raw
 HTML tags and comments are dropped, and lists, tables, references and footnotes come out as the
 compiler writes them. Two things differ, both on purpose. A link or an image whose URL scheme
 is not allowed (or whose URL is empty) shows as its text. And nothing is ever evaluated.
+
+Use `markdownComponents` for intrinsic Markdown tags: its overrides receive the same
+prop types as the compiler emits, such as a string `ol.start`, a table cell `style` object,
+or a boolean `input.checked` (omitted for unchecked tasks). Keep literal JSX and plugin
+components such as `WikiLink` in `components`. If there is no `markdownComponents.a`
+or `markdownComponents.img`, the renderer still honors
+`components.a` or `components.img`, respectively.
 
 `onError` is called when the source cannot be parsed, in both modes. In Markdown mode that is
 only frontmatter that is not valid YAML. `fallback` stays on screen after an error.
