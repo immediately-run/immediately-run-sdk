@@ -12,7 +12,12 @@ import { transformSync } from 'esbuild';
 import { compileMdx } from '@immediately-run/transpiler';
 import { FrontmatterError } from '../src/markdownTree';
 import { parseSafeMdast, type ParseSafeMdastOptions } from '../src/parseSafeMdast';
-import { renderMdast, type RenderMdastOptions, type SafeContentComponents } from '../src/renderMdast';
+import {
+  renderMdast,
+  type RenderMdastOptions,
+  type SafeContentComponents,
+  type SafeContentMarkdownComponents,
+} from '../src/renderMdast';
 
 // Each component prints its name and props, so a missing or a changed prop shows.
 const printed = (name: string) => (props: { children?: ReactNode }) => {
@@ -97,7 +102,7 @@ describe('Markdown mode renders what the compiled page renders', () => {
   });
 
   it('passes compiled prop values to typed host overrides, omitting unchecked attributes', async () => {
-    const markdownComponents: NonNullable<RenderMdastOptions['markdownComponents']> = {
+    const markdownComponents: SafeContentMarkdownComponents = {
       ol: ({ start, children }) => createElement('ol', { 'data-start': start?.trim() }, children),
       input: (props) => {
         const checked: boolean | undefined = props.checked;
