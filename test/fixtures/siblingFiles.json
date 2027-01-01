@@ -3,7 +3,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -13,8 +13,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -26,7 +48,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -46,11 +68,13 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "openSibling",
+        "method": "openSiblingChecked",
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1"
+            "source": "document-1",
+            "revision": "revision-1",
+            "expiresAt": 5000
           }
         ]
       },
@@ -66,7 +90,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -76,8 +100,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -89,7 +135,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "de.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -108,7 +154,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -118,8 +164,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -131,7 +199,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "../fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -150,7 +218,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -160,8 +228,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -173,7 +263,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "26214401 bytes"
@@ -193,7 +283,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -203,8 +293,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -216,7 +328,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -233,7 +345,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -243,7 +355,7 @@
       "reply": {
         "ok": false,
         "code": "read-only",
-        "message": "editor prepareSibling: read-only"
+        "message": "editor readSiblingSource: read-only"
       }
     }
   ],
@@ -251,7 +363,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -261,7 +373,7 @@
       "reply": {
         "ok": false,
         "code": "forbidden",
-        "message": "editor prepareSibling: forbidden"
+        "message": "editor readSiblingSource: forbidden"
       }
     }
   ],
@@ -269,7 +381,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -279,8 +391,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -292,7 +426,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -311,7 +445,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -321,8 +455,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -334,7 +490,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -386,7 +542,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -396,8 +552,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -409,7 +587,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -444,7 +622,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -454,8 +632,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -467,7 +667,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -491,7 +691,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "other"
@@ -510,7 +710,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -520,8 +720,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -533,7 +755,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -553,18 +775,20 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "openSibling",
+        "method": "openSiblingChecked",
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1"
+            "source": "document-1",
+            "revision": "revision-1",
+            "expiresAt": 5000
           }
         ]
       },
       "reply": {
         "ok": false,
         "code": "not-found",
-        "message": "editor openSibling: not-found"
+        "message": "editor openSiblingChecked: not-found"
       }
     }
   ],
@@ -572,7 +796,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -582,8 +806,30 @@
       "reply": {
         "ok": true,
         "data": {
+          "bytes": {
+            "utf8": "{\"hello\":\"Hello\"}"
+          },
+          "document": "document-1",
+          "revision": "revision-1"
+        }
+      }
+    },
+    {
+      "request": {
+        "type": "protocol-editor",
+        "method": "prepareSibling",
+        "params": [
+          {
+            "path": "/locales/en.json",
+            "document": "document-1"
+          }
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "data": {
           "operation": "operation-1",
-          "source": "source-1",
+          "source": "document-1",
           "limitBytes": 26214400
         }
       }
@@ -595,7 +841,7 @@
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1",
+            "source": "document-1",
             "name": "fr.json",
             "bytes": {
               "utf8": "{\"hello\":\"Hello!\"}"
@@ -615,18 +861,20 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "openSibling",
+        "method": "openSiblingChecked",
         "params": [
           {
             "operation": "operation-1",
-            "source": "source-1"
+            "source": "document-1",
+            "revision": "revision-1",
+            "expiresAt": 5000
           }
         ]
       },
       "reply": {
         "ok": false,
         "code": "stale",
-        "message": "editor openSibling: stale"
+        "message": "editor openSiblingChecked: stale"
       }
     }
   ],
@@ -634,7 +882,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -644,7 +892,7 @@
       "reply": {
         "ok": false,
         "code": "unsupported",
-        "message": "editor prepareSibling: unsupported"
+        "message": "editor readSiblingSource: unsupported"
       }
     }
   ],
@@ -652,7 +900,7 @@
     {
       "request": {
         "type": "protocol-editor",
-        "method": "prepareSibling",
+        "method": "readSiblingSource",
         "params": [
           {
             "path": "/locales/en.json"
@@ -662,7 +910,7 @@
       "reply": {
         "ok": false,
         "code": "unknown-method",
-        "message": "no such method 'protocol-editor.prepareSibling'"
+        "message": "no such method 'protocol-editor.readSiblingSource'"
       }
     },
     {
