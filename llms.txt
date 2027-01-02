@@ -1,6 +1,6 @@
 # @immediately-run/sdk
 
-> Runtime SDK for code executing inside an immediately.run sandbox. (v0.105.0)
+> Runtime SDK for code executing inside an immediately.run sandbox. (v0.106.0)
 
 Runtime SDK imported by code running inside an immediately.run sandboxed iframe. Every export below is importable from the package root `@immediately-run/sdk` or from its per-module subpath shown in the heading (e.g. `@immediately-run/sdk/auth`). `react`/`react-dom` (v19+) are peer dependencies the host provides. All platform interaction goes through this SDK.
 
@@ -541,6 +541,15 @@ Import: `@immediately-run/sdk/dialog`
 - `useDialogDismiss` (function) — Register `onDismiss` as this dialog's Escape handler.
 - `useDialogFocus` (function) — Manage focus for one dialog rooted at `ref`: on open, record the invoking element and focus the first focusable descendant (falling back to `ref` itself — give the root `tabIndex={-1}` for that case); on close, return focus to the invoker (guarded — it may itself have unmounted); Tab / Shift-Tab wrap at the ends of the focusable list, read at keydown time rather than cached on mount (dialog contents change).
 
+## doclink
+
+Import: `@immediately-run/sdk/doclink`
+
+- `BundleLocation` (type) — Bundle directory relative to a space or repository root.
+- `copyDoclink` (function) — Call from a user gesture.
+- `CopyDoclinkError` (interface) — Known refusal codes on a plain Error.
+- `Doclink` (interface) — A bundle, an optional relative entry, and an optional already encoded fragment without `#`.
+
 ## editorContext
 
 Import: `@immediately-run/sdk/editorContext`
@@ -610,6 +619,8 @@ Import: `@immediately-run/sdk/generated/spaces`
 - `declineInvite` (function) — Decline (dismiss) an invitation from your inbox; writes no membership.
 - `deleteSpace` (function) — Soft-delete a space you own (FILE_SHARING_SPEC §6.2): sets the tombstone, so every member’s live mount falls within one snapshot and the space lists nowhere.
 - `DeleteSpaceError` (type)
+- `describeEntries` (function) — Describe up to 200 paths in input order without opening them or showing offers.
+- `DescribeEntriesError` (type)
 - `getSpaceMembers` (function) — Read a space's members one-shot.
 - `GrantRecord` (interface) — One durable grant an app holds, for the §8.11 capability audit view.
 - `Invite` (interface) — A pending invitation to a space (pull-based sharing, FILE_SHARING_SPEC §6.4).
@@ -632,7 +643,9 @@ Import: `@immediately-run/sdk/generated/spaces`
 - `revokeInvite` (function) — Withdraw a pending invitation (distinct from unshareSpace, which removes an ACCEPTED member).
 - `Role` (type) — A collaborator's role on a shared space: full `owner`, read-write `writer`, or read-only `reader`.
 - `setSpaceRole` (function) — Change a member's role.
+- `SpaceEntryDescription` (interface) — Read-only opener choices in the same order as the requested paths.
 - `SpaceInfo` (interface) — Summary of a space, as returned by listSpaces.
+- `SpaceInventoryEntry` (interface) — A listAllSpaces row.
 - `unshareSpace` (function) — Remove a member from a space.
 
 ## hostAttention
@@ -991,7 +1004,8 @@ Import: `@immediately-run/sdk/workspace`
 | function | catalog name | capability | kind | params | yields → returns |
 |---|---|---|---|---|---|
 | `listSpaces` | `spaces:list` | `spaces:app` | request | app | `SpaceInfo[]` |
-| `listAllSpaces` | `spaces:listAll` | `spaces:user` | request | — | `SpaceInfo[]` |
+| `listAllSpaces` | `spaces:listAll` | `spaces:user` | request | — | `SpaceInventoryEntry[]` |
+| `describeEntries` | `spaces:describeEntries` | `spaces:user` | request | spaceId, paths | `SpaceEntryDescription[]` |
 | `getSpaceMembers` | `spaces:members` | `spaces:admin` | request | spaceId | `Member[]` |
 | `inviteToSpace` | `spaces:invite` | `spaces:admin` | request | spaceId, login, role | `void` |
 | `unshareSpace` | `spaces:unshare` | `spaces:admin` | request | spaceId, uid | `void` |

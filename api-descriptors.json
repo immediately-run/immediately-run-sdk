@@ -27,6 +27,19 @@
               "spaceId": {
                 "type": "string"
               },
+              "lastVisitedAt": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changedSinceVisit": {
+                "type": "boolean"
+              },
               "role": {
                 "$ref": "Role"
               },
@@ -34,6 +47,90 @@
                 "type": "string"
               },
               "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "SpaceInventoryEntry": {
+          "description": "A listAllSpaces row. Older hosts yield null for the visit time and false for the changed mark.",
+          "schema": {
+            "type": "object",
+            "required": [
+              "spaceId",
+              "lastVisitedAt",
+              "changedSinceVisit"
+            ],
+            "properties": {
+              "spaceId": {
+                "type": "string"
+              },
+              "lastVisitedAt": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changedSinceVisit": {
+                "type": "boolean"
+              },
+              "role": {
+                "$ref": "Role"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "SpaceEntryDescription": {
+          "description": "Read-only opener choices in the same order as the requested paths.",
+          "schema": {
+            "type": "object",
+            "required": [
+              "readOnly",
+              "openWith"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "openerName": {
+                "type": "string"
+              },
+              "readOnly": {
+                "const": true
+              },
+              "openWith": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "target"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string",
+                      "enum": [
+                        "opener",
+                        "files"
+                      ]
+                    }
+                  }
+                }
+              },
+              "markerError": {
                 "type": "string"
               }
             }
@@ -260,6 +357,54 @@
           "alias": {
             "fn": "listAllSpaces",
             "positional": []
+          }
+        },
+        {
+          "name": "spaces:describeEntries",
+          "capability": "spaces:user",
+          "kind": "request",
+          "params": {
+            "type": "object",
+            "required": [
+              "spaceId",
+              "paths"
+            ],
+            "properties": {
+              "spaceId": {
+                "type": "string"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200
+              }
+            }
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "SpaceEntryDescription"
+            }
+          },
+          "errors": [
+            "auth-required",
+            "cancelled",
+            "forbidden",
+            "not-found",
+            "unsupported-scheme",
+            "unknown",
+            "invalid",
+            "invalid-params"
+          ],
+          "doc": "Describe up to 200 paths in input order without opening them or showing offers. Use the empty string for the space root.",
+          "alias": {
+            "fn": "describeEntries",
+            "positional": [
+              "spaceId",
+              "paths"
+            ]
           }
         },
         {
