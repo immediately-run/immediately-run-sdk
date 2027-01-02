@@ -2,6 +2,7 @@ import { protocolRequest } from './sandboxUtils';
 import { throwOnRefusal, type CodedRefusalError } from './protocolRefusal';
 import { SCHEMES } from './protocolSchemes';
 import { PROTOCOL_EDITOR } from './generated/protocol';
+import { ProtocolTimeoutError } from './protocolDeadline';
 
 /**
  * Open a working-tree file in the immediately.run host editor (UI_AS_APPS_SPEC §4 —
@@ -38,8 +39,10 @@ type EditorResult =
   | { ok: false; code: string; message: string; limitBytes?: number };
 
 /** Send one request and return what the host answered with. */
-const editorQuery = async (method: string, arg: Record<string, unknown>): Promise<unknown> => {
-  const res = (await protocolRequest(SCHEMES[PROTOCOL_EDITOR], method, [arg])) as EditorResult;
+const editorQuery = async (method: string, arg: Record<string, unknown>, timeoutMs?: number): Promise<unknown> => {
+  const res = (await (timeoutMs === undefined
+    ? protocolRequest(SCHEMES[PROTOCOL_EDITOR], method, [arg])
+    : protocolRequest(SCHEMES[PROTOCOL_EDITOR], method, [arg], { timeoutMs }))) as EditorResult;
   try {
     throwOnRefusal(res, `editor ${method} failed`);
   } catch (e) {
@@ -313,9 +316,9 @@ export const uploadFile = (path: string, bytes: Uint8Array): Promise<void> => ed
 // A copy next to the open file (EDITOR_TEXT_EDITING_SPEC §§5–6). For the editor app: it
 // needs `editor:document`, and the frame's own writable port on the working tree.
 //
-//   const prepared = await prepareSibling('/locales/en.json'); // rejects if it cannot be done
+//   const loaded = await readSiblingSource('/locales/en.json'); // adopt these bytes in the editor
+//   const prepared = await prepareSibling('/locales/en.json', loaded.document);
 //   const created = await createSibling(prepared, 'fr.json', bytes);
-//   await openSibling(prepared); // later, and only if the user asks for it
 //
 // A LOST REPLY IS NOT A FAILURE: the host may have made the file. So each of these rejects
 // with `unknown` unless the host's answer proves something, and that covers no answer in time,
@@ -333,6 +336,14 @@ export interface PreparedSibling {
   source: string;
   /** The most bytes that the new file may have. */
   limitBytes: number;
+}
+
+/** Adopt the bytes and document identity together, in the same editor buffer generation. */
+export interface LoadedSiblingSource {
+  bytes: Uint8Array;
+  document: string;
+  /** Opaque host revision of these saved bytes; not an editor buffer revision. */
+  revision: string;
 }
 
 /** The file that an operation created. */
@@ -364,6 +375,7 @@ export interface EditorSiblingError extends Error {
     | 'not-found' // prepare: no such source. open: the copy is gone, or another file has its path
     | 'failed' // the storage refused, on a full disk for one: nothing was created
     | 'invalid-params' // the request was malformed
+    | 'timeout' // the activation deadline passed before the host switched files
     | 'no-target' // there is no host editor session
     | 'unknown'; // nothing is proven, in either direction
 }
@@ -373,8 +385,8 @@ type SiblingCode = EditorSiblingError['code'];
 /** What the host says before it looks at an operation. */
 const NOT_ASKED: readonly SiblingCode[] = ['forbidden', 'invalid-params', 'no-target', 'unsupported'];
 
-const siblingError = (method: string, code: SiblingCode, detail: string): EditorSiblingError =>
-  Object.assign(new Error(`editor ${method}: ${code} (${detail})`), { code });
+const siblingError = (method: string, code: SiblingCode): EditorSiblingError =>
+  Object.assign(new Error(`editor ${method}: ${code}`), { code });
 
 /**
  * Ask, and let through only what the answer proves.
@@ -387,28 +399,50 @@ const siblingRequest = async <T>(
   arg: Record<string, unknown>,
   proves: readonly SiblingCode[],
   read: (data: Record<string, unknown>) => T | null,
+  timeoutMs?: number,
 ): Promise<T> => {
   let data: unknown;
   try {
-    data = await editorQuery(method, arg);
+    data = await editorQuery(method, arg, timeoutMs);
   } catch (e) {
     const code = (e as Partial<CodedRefusalError> | null)?.code;
-    // A host from before these requests. It is asked with prepareSibling first.
-    if (code === 'unknown-method' && method === 'prepareSibling') throw siblingError(method, 'unsupported', code);
-    if (proves.some((known) => known === code)) throw e;
-    throw siblingError(method, 'unknown', code ?? 'no answer');
+    if (code === 'unknown-method' && method !== 'createSibling' && method !== 'siblingOutcome') {
+      throw siblingError(method, 'unsupported');
+    }
+    // Transport expiry cannot tell us whether the host acted before the deadline.
+    const known = !(e instanceof ProtocolTimeoutError) && proves.find((candidate) => candidate === code);
+    const error = siblingError(method, known || 'unknown');
+    const limit = (e as Partial<EditorSiblingError> | null)?.limitBytes;
+    if (known === 'too-large' && typeof limit === 'number') error.limitBytes = limit;
+    throw error;
   }
   const answer = data && typeof data === 'object' ? read(data as Record<string, unknown>) : null;
-  if (answer === null) throw siblingError(method, 'unknown', 'malformed answer');
+  if (answer === null) throw siblingError(method, 'unknown');
   return answer;
 };
 
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-const readPrepared = ({ operation, source, limitBytes }: Record<string, unknown>): PreparedSibling | null =>
-  isId(operation) && isId(source) && Number.isSafeInteger(limitBytes)
-    ? { operation, source, limitBytes: limitBytes as number }
-    : null;
+const SOURCE_REFUSALS: readonly SiblingCode[] = [...NOT_ASKED, 'read-only', 'stale', 'not-found'];
+
+/** Read the active document together with its proof of origin. Success also negotiates
+ * Duplicate support for this writable tree. To refresh after an acknowledged save, pass the
+ * original `document` and compare the returned bytes with the saved snapshot before opening. */
+export const readSiblingSource = (path: string, document?: string): Promise<LoadedSiblingSource> =>
+  siblingRequest(
+    'readSiblingSource',
+    { path, ...(document === undefined ? {} : { document }) },
+    SOURCE_REFUSALS,
+    (data) => {
+      const { document: loaded, revision, bytes } = data;
+      return isId(loaded) &&
+        (document === undefined || document === loaded) &&
+        isId(revision) &&
+        bytes instanceof Uint8Array
+        ? { document: loaded, revision, bytes }
+        : null;
+    },
+  );
 
 /** An answer about another operation proves nothing about this one. */
 const readCreated =
@@ -424,8 +458,14 @@ const readCreated =
  * host that predates it and of a working tree that cannot promise not to overwrite. Rejects
  * with an {@link EditorSiblingError}.
  */
-export const prepareSibling = (path: string): Promise<PreparedSibling> =>
-  siblingRequest('prepareSibling', { path }, [...NOT_ASKED, 'read-only', 'stale', 'not-found'], readPrepared);
+export const prepareSibling = async (path: string, document?: string): Promise<PreparedSibling> => {
+  if (!isId(document)) throw siblingError('prepareSibling', 'unsupported');
+  return siblingRequest('prepareSibling', { path, document }, SOURCE_REFUSALS, ({ operation, source, limitBytes }) =>
+    isId(operation) && source === document && Number.isSafeInteger(limitBytes) && (limitBytes as number) > 0
+      ? { operation, source, limitBytes: limitBytes as number }
+      : null,
+  );
+};
 
 /**
  * Create a file called `name`, with `bytes` in it, in the folder of the source. It is one step:
@@ -463,17 +503,29 @@ export const siblingOutcome = ({ operation }: Pick<PreparedSibling, 'operation'>
 
 /**
  * Switch the editor to the file that the operation created. The host does it only if the same
- * source is still the open file (`stale`), and that very file is still at its path
- * (`not-found`). It doesn't look at the source's text: save that first.
+ * source and saved revision still match and that very copy is still at its path. Keep input
+ * frozen from capturing the saved revision through the activation result. `expiresAt` is the
+ * caller's absolute Unix-millisecond deadline, at most 10 seconds ahead. A legacy call without
+ * preconditions is refused instead of switching on an older host.
  *
- * Rejects with an {@link EditorSiblingError}. After `unknown` the host may have switched, or may
- * still do so. Don't use {@link setActiveFile} instead.
+ * Rejects with an {@link EditorSiblingError}. After `unknown` it may have switched before the
+ * deadline. Don't use {@link setActiveFile} instead.
  */
 export const openSibling = async ({
   operation,
   source,
-}: Pick<PreparedSibling, 'operation' | 'source'>): Promise<void> => {
-  await siblingRequest('openSibling', { operation, source }, [...NOT_ASKED, 'stale', 'not-found'], ({ ok }) =>
-    ok === true ? true : null,
+  revision,
+  expiresAt,
+}: Pick<PreparedSibling, 'operation' | 'source'> & { revision?: string; expiresAt?: number }): Promise<void> => {
+  if (!isId(revision) || expiresAt === undefined) throw siblingError('openSibling', 'unsupported');
+  const remaining = expiresAt - Date.now();
+  if (!Number.isSafeInteger(expiresAt) || remaining > 10_000) throw siblingError('openSibling', 'invalid-params');
+  if (remaining <= 0) throw siblingError('openSibling', 'timeout');
+  await siblingRequest(
+    'openSiblingChecked',
+    { operation, source, revision, expiresAt },
+    [...NOT_ASKED, 'stale', 'not-found', 'timeout'],
+    ({ ok }) => (ok === true ? true : null),
+    remaining,
   );
 };

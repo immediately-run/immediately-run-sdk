@@ -1,7 +1,7 @@
-// The four requests for a copy next to the open file, against what the host answers.
+// The checked requests for a copy next to the open file, against what the host answers.
 //
 // `test/fixtures/siblingFiles.json` was recorded in site-main from the real gate and dispatcher,
-// and is a copy of the file of that name there (a5a3ccd7). Copy it again when it changes.
+// and is a copy of the file of that name there. Copy it again when it changes.
 //
 // Only the transport is replaced, so the deadline that turns a lost reply into an error is real.
 
@@ -20,6 +20,7 @@ import {
   createSibling,
   openSibling,
   prepareSibling,
+  readSiblingSource,
   setActiveFile,
   siblingOutcome,
   type EditorSiblingError,
@@ -34,7 +35,7 @@ const SCENARIOS = Object.entries(
   JSON.parse(readFileSync(join(__dirname, '../test/fixtures/siblingFiles.json'), 'utf8')) as Record<string, Exchange[]>,
 );
 
-const PREPARED: PreparedSibling = { operation: 'operation-1', source: 'source-1', limitBytes: 100 };
+const PREPARED: PreparedSibling = { operation: 'operation-1', source: 'document-1', limitBytes: 100 };
 const CREATED = { operation: 'operation-1', path: '/locales/fr.json', entry: 'entry-1' };
 const SECRET = 'the text of the user';
 const BYTES = new TextEncoder().encode(SECRET);
@@ -48,7 +49,7 @@ const consoleSpies = (['log', 'info', 'debug', 'warn', 'error'] as const).map((l
 beforeEach(() => {
   send.mockReset();
   (transport as jest.Mock).mockReturnValue({ protocolRequest: send });
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: 0 });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -72,10 +73,11 @@ const settle = async (request: Promise<unknown>): Promise<unknown> => {
 const refused = (code: string, more = {}) => ({ code, isError: true, leaks: false, ...more });
 
 const REQUESTS = {
-  prepareSibling: () => prepareSibling('/locales/en.json'),
+  readSiblingSource: () => readSiblingSource('/locales/en.json'),
+  prepareSibling: () => prepareSibling('/locales/en.json', PREPARED.source),
   createSibling: () => createSibling(PREPARED, 'fr.json', BYTES),
   siblingOutcome: () => siblingOutcome(PREPARED),
-  openSibling: () => openSibling(PREPARED),
+  openSibling: () => openSibling({ ...PREPARED, revision: 'revision-1', expiresAt: Date.now() + 5000 }),
 };
 const EACH = Object.entries(REQUESTS);
 
@@ -84,14 +86,16 @@ describe('what the host was recorded to answer', () => {
   const ask = (method: string, p: Record<string, unknown>): Promise<unknown> => {
     const prepared = { ...PREPARED, operation: p.operation as string, source: p.source as string };
     switch (method) {
+      case 'readSiblingSource':
+        return readSiblingSource(p.path as string, p.document as string | undefined);
       case 'prepareSibling':
-        return prepareSibling(p.path as string);
+        return prepareSibling(p.path as string, p.document as string);
       case 'createSibling':
         return createSibling(prepared, p.name as string, p.bytes as Uint8Array);
       case 'siblingOutcome':
         return siblingOutcome(prepared);
-      case 'openSibling':
-        return openSibling(prepared);
+      case 'openSiblingChecked':
+        return openSibling({ ...prepared, revision: p.revision as string, expiresAt: p.expiresAt as number });
       case 'setActive':
         return setActiveFile(p.path as string);
       default:
@@ -101,7 +105,13 @@ describe('what the host was recorded to answer', () => {
 
   const expected = (method: string, reply: Exchange['reply']) => {
     if (reply === 'lost') return refused('unknown');
-    if (reply.ok) return { value: method === 'openSibling' || method === 'setActive' ? undefined : reply.data };
+    if (reply.ok) {
+      if (method === 'readSiblingSource') {
+        const data = reply.data as { bytes: { utf8: string } };
+        return { value: { ...data, bytes: new TextEncoder().encode(data.bytes.utf8) } };
+      }
+      return { value: method === 'openSiblingChecked' || method === 'setActive' ? undefined : reply.data };
+    }
     if (reply.code === 'unknown-method') return refused('unsupported');
     return refused(reply.code, reply.limitBytes === undefined ? {} : { limitBytes: reply.limitBytes });
   };
@@ -111,8 +121,14 @@ describe('what the host was recorded to answer', () => {
       const { method, params } = request;
       const { bytes } = params[0] as { bytes?: { utf8: string } };
       const sent = bytes ? { ...params[0], bytes: new TextEncoder().encode(bytes.utf8) } : params[0];
+      jest.setSystemTime(0);
       if (reply === 'lost') never();
-      else answer(reply);
+      else
+        answer(
+          reply.ok && method === 'readSiblingSource'
+            ? { ok: true, data: (expected(method, reply) as { value: unknown }).value }
+            : reply,
+        );
       expect(await settle(ask(method, sent))).toEqual(expected(method, reply));
       expect(send).toHaveBeenLastCalledWith(request.type.replace('protocol-', ''), method, [sent]);
     }
@@ -184,13 +200,10 @@ describe('a refusal means only what its request can prove', () => {
     },
   );
 
-  it.each(['createSibling', 'openSibling'] as const)(
-    '%s: only preparing finds out that a host is too old',
-    async (method) => {
-      answer({ ok: false, code: 'unknown-method', message: '' });
-      expect(await settle(REQUESTS[method]())).toEqual(refused('unknown'));
-    },
-  );
+  it('does not imply a create never happened when a method is unknown', async () => {
+    answer({ ok: false, code: 'unknown-method', message: '' });
+    expect(await settle(REQUESTS.createSibling())).toEqual(refused('unknown'));
+  });
 });
 
 it('hands over what the host prepared and created, and nothing else that it sent', async () => {
@@ -198,4 +211,34 @@ it('hands over what the host prepared and created, and nothing else that it sent
   expect(await settle(REQUESTS.prepareSibling())).toEqual({ value: PREPARED });
   answer({ ok: true, data: { ...CREATED, more: 1 } });
   expect(await settle(REQUESTS.createSibling())).toEqual({ value: CREATED });
+});
+
+it('refuses legacy calls without sending them, and never falls back from the checked verb', async () => {
+  expect(await settle(prepareSibling('/locales/en.json'))).toEqual(refused('unsupported'));
+  expect(await settle(openSibling(PREPARED))).toEqual(refused('unsupported'));
+  expect(send).not.toHaveBeenCalled();
+  answer({ ok: false, code: 'unknown-method', message: '' });
+  expect(await settle(REQUESTS.openSibling())).toEqual(refused('unsupported'));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][1]).toBe('openSiblingChecked');
+});
+
+it('distinguishes a host expiry refusal from a lost reply and sanitizes host errors', async () => {
+  answer({ ok: false, code: 'timeout', message: SECRET });
+  expect(await settle(REQUESTS.openSibling())).toEqual(refused('timeout'));
+  never();
+  expect(await settle(REQUESTS.openSibling())).toEqual(refused('unknown'));
+  expect(await settle(openSibling({ ...PREPARED, revision: 'rev', expiresAt: Date.now() }))).toEqual(
+    refused('timeout'),
+  );
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('does not accept a replacement document or non-byte load', async () => {
+  answer({ ok: true, data: { document: 'other', revision: 'rev', bytes: BYTES } });
+  expect(await settle(readSiblingSource('/locales/en.json', PREPARED.source))).toEqual(refused('unknown'));
+  answer({ ok: true, data: { document: PREPARED.source, revision: 'rev', bytes: SECRET } });
+  expect(await settle(REQUESTS.readSiblingSource())).toEqual(refused('unknown'));
+  answer({ ok: true, data: { ...PREPARED, source: 'other' } });
+  expect(await settle(REQUESTS.prepareSibling())).toEqual(refused('unknown'));
 });

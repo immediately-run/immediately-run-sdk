@@ -310,6 +310,7 @@
     "EditorSessionError": "interface(code)",
     "EditorSiblingError": "interface(code, limitBytes?)",
     "EditorWriteError": "interface(code, limitBytes?)",
+    "LoadedSiblingSource": "interface(bytes, document, revision)",
     "PreparedSibling": "interface(limitBytes, operation, source)",
     "RequestEditError": "interface(code)",
     "closeFile": "fn(1..1)",
@@ -319,7 +320,8 @@
     "deleteEntry": "fn(1..1)",
     "openInEditor": "fn(1..3)",
     "openSibling": "fn(1..1)",
-    "prepareSibling": "fn(1..1)",
+    "prepareSibling": "fn(1..2)",
+    "readSiblingSource": "fn(1..2)",
     "renameEntry": "fn(2..2)",
     "requestEdit": "fn(0..1)",
     "setActiveFile": "fn(1..1)",
@@ -734,6 +736,7 @@
     "Link": "fn(1..1)",
     "LinkSpace": "interface(bundleChrooted?, bundleRoot?, corpusRoot?)",
     "LinkSpaceContext": "const(react.Context<LinkSpace>)",
+    "LoadedSiblingSource": "interface(bytes, document, revision)",
     "LoadingRegion": "fn(1..1)",
     "MDXProvider": "fn(1..1)",
     "METADATA_HEADINGS_KEY": "const(\"headings\")",
@@ -823,7 +826,7 @@
     "Routes": "fn(1..1)",
     "RunAgentOptions": "interface(client, contextWindow?, events?, execute, history?, keepRecentTurns?, maxNudges?, maxTruncationRetries?, maxTurns?, pause?, prompt, reserveTokens?, signal?, steering?, system?, tokenBudget?, tools)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.106.0\")",
+    "SDK_VERSION": "const(\"0.107.0\")",
     "STEER_INTERRUPT_MARKER": "const(\"\\u241F[steer:interrupt]\\n\")",
     "STEER_MARKER": "const(\"\\u241F[steer]\\n\")",
     "STREAM_IDLE_TIMEOUT_MS": "const(120000)",
@@ -1064,9 +1067,10 @@
     "parseSteer": "fn(1..1)",
     "parseWikiInner": "fn(1..1)",
     "postToRegion": "fn(2..2)",
-    "prepareSibling": "fn(1..1)",
+    "prepareSibling": "fn(1..2)",
     "protocolStream": "fn(3..5)",
     "publishSpaceKey": "fn(1..1)",
+    "readSiblingSource": "fn(1..2)",
     "receiveNavigation": "fn(1..1)",
     "recordRoute": "fn(1..1)",
     "refreshDiff": "fn(0..0)",
@@ -1594,7 +1598,7 @@
   "runtime": {
     "ImmediatelyRunGlobal": "interface(appMountPath?, onFilesChanged?(1..1), protocolVersion?, ready?, region?, runtimeVersion?, transport?)",
     "SDK_PROTOCOL_VERSION": "const(\"1.0.0\")",
-    "SDK_VERSION": "const(\"0.106.0\")",
+    "SDK_VERSION": "const(\"0.107.0\")",
     "SdkHandshake": "interface(protocolVersion, sdkVersion)",
     "announceHandshake": "fn(0..0)",
     "getHostRuntime": "fn(0..0)",
@@ -1810,7 +1814,7 @@
     "useVcsState": "fn(0..0)"
   },
   "version": {
-    "SDK_VERSION": "const(\"0.106.0\")"
+    "SDK_VERSION": "const(\"0.107.0\")"
   },
   "workspace": {
     "Workspace": "interface(label, namespace, provider, ref, repository)",
