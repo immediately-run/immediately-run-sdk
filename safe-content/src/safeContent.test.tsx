@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // Safe content renderer — the PURE security logic (TRUST_MODES_SPEC §5.1). Most
 // tests drive `renderMdast`/`sanitizeUrl`/`splitWikiLinks` directly against mdast
 // trees shaped exactly as the verified no-acorn parser produces them (see
@@ -18,6 +18,7 @@ import { renderMdast, type SafeContentComponents } from './renderMdast';
 import { sanitizeUrl } from './sanitizeUrl';
 import { splitWikiLinks } from './wikilink';
 import { parseSafeMdast, type SafeMdastNode } from './parseSafeMdast';
+import { SafeContent, type SafeContentProps } from './SafeContent';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -379,8 +380,7 @@ describe('renderMdast — a parsed wikilink with no registered component (R3-106
 
   it('a resolver returning an in-mount path yields data-wikilink anchors; undefined stays inert', async () => {
     const tree = await parseSafeMdast(SOURCE);
-    const resolveWikiLink = (target: string) =>
-      target === 'in-mount.mdx' ? '/mnt/board/in-mount.mdx' : undefined;
+    const resolveWikiLink = (target: string) => (target === 'in-mount.mdx' ? '/mnt/board/in-mount.mdx' : undefined);
     const { container, unmount } = render(renderMdast(tree, { resolveWikiLink }));
     const links = container.querySelectorAll('a[data-wikilink]');
     expect(links.length).toBe(1);
@@ -401,11 +401,7 @@ describe('renderMdast — a parsed wikilink with no registered component (R3-106
     } as unknown as SafeContentComponents;
     const tree = await parseSafeMdast(SOURCE);
     const { container, unmount } = render(renderMdast(tree, { components }));
-    expect(seen.map((p) => p.target)).toEqual([
-      '../specs/PLATFORM_LAYERING_SPEC.mdx',
-      'specs/x.mdx',
-      'in-mount.mdx',
-    ]);
+    expect(seen.map((p) => p.target)).toEqual(['../specs/PLATFORM_LAYERING_SPEC.mdx', 'specs/x.mdx', 'in-mount.mdx']);
     expect(seen[1].label).toBe('the guide');
     expect(container.querySelectorAll('a[data-t]').length).toBe(3);
     unmount();
@@ -419,5 +415,105 @@ describe('renderMdast — a parsed wikilink with no registered component (R3-106
     expect(container.textContent).toBe('plain  text');
     expect(container.querySelector('a')).toBeNull();
     unmount();
+  });
+});
+
+describe('renderMdast — `element` nodes pass two allowlists (R3-1417)', () => {
+  const element = (tagName: string, properties: Record<string, unknown>, ...children: SafeMdastNode[]) => ({
+    type: 'element',
+    tagName,
+    properties,
+    children,
+  });
+
+  it('a forged element gets no tag, attribute or value that Markdown cannot make', () => {
+    const forged = root(
+      element('script', { src: 'evil.js' }, text('alert(1)')),
+      element('iframe', { src: 'https://a.com' }),
+      element(
+        'p',
+        { onClick: 'x()', style: 'color:red', dangerouslySetInnerHTML: { __html: '<b>' }, id: {} },
+        text('p'),
+      ),
+      element('a', { href: 'javascript:x()' }, text('link')),
+      element('a', { href: 'https://a.com', title: 't', target: '_top' }, text('ok')),
+      element('input', { type: 'file', className: 'x' }),
+      element('hr', { align: 'url(x)' }),
+    );
+    const { container, unmount } = render(renderMdast(forged));
+    expect(container.innerHTML).toBe('alert(1)<p>p</p>link<a href="https://a.com" title="t">ok</a><input><hr>');
+    unmount();
+  });
+});
+
+describe('SafeContent — Markdown mode and failures (R3-1417)', () => {
+  // A source with an autolink: Markdown mode renders it, the default syntax rejects it.
+  const source = 'see <https://a.com>';
+
+  const mount = async (props: SafeContentProps) => {
+    const container = document.createElement('div');
+    const reactRoot = createRoot(container);
+    const show = (next: SafeContentProps) => act(async () => reactRoot.render(<SafeContent {...next} />));
+    await show(props);
+    return { container, show, unmount: () => act(() => reactRoot.unmount()) };
+  };
+  // The parse ends outside React, so let it end inside `act` and look between two of them.
+  const settled = async (check: () => void) => {
+    for (let tries = 0; tries < 50; tries++) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+      try {
+        return check();
+      } catch {
+        // not yet
+      }
+    }
+    check();
+  };
+
+  it('`format="md"` renders a page that the default syntax rejects, and a change of format parses again', async () => {
+    const onError = vi.fn();
+    const { container, show, unmount } = await mount({ source, format: 'md', onError });
+    await settled(() => expect(container.innerHTML).toBe('<p>see <a href="https://a.com">https://a.com</a></p>'));
+    expect(onError).not.toHaveBeenCalled();
+    await show({ source, onError, fallback: 'as text' });
+    await settled(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(container.innerHTML).toBe('as text');
+    unmount();
+  });
+
+  it('`onError` gets the error once, also when the caller passes a new function on every render', async () => {
+    const calls: Array<[string, unknown]> = [];
+    const { show, unmount } = await mount({ source, onError: (e) => calls.push(['first', e]) });
+    await show({ source, onError: (e) => calls.push(['second', e]) });
+    await settled(() => expect(calls).toHaveLength(1));
+    await show({ source, onError: (e) => calls.push(['third', e]) });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toBeInstanceOf(Error);
+    unmount();
+  });
+
+  it('updates Markdown overrides and still accepts a legacy image override', async () => {
+    const props: SafeContentProps = {
+      source: '![Diagram](diagram.png)',
+      format: 'md',
+      components: { img: ({ src }) => <span>mount:{src}</span> },
+    };
+    const { container, show, unmount } = await mount(props);
+    await settled(() => expect(container.textContent).toBe('mount:diagram.png'));
+    await show({ ...props, markdownComponents: { img: ({ alt }) => <span>{alt}</span> } });
+    expect(container.textContent).toBe('Diagram');
+    unmount();
+  });
+
+  it('a failure of a source that was replaced meanwhile is not reported', async () => {
+    const onError = vi.fn();
+    const container = document.createElement('div');
+    const reactRoot = createRoot(container);
+    act(() => reactRoot.render(<SafeContent source={source} onError={onError} />));
+    act(() => reactRoot.render(<SafeContent source="fine" onError={onError} />));
+    await settled(() => expect(container.innerHTML).toBe('<p>fine</p>'));
+    expect(onError).not.toHaveBeenCalled();
+    act(() => reactRoot.unmount());
   });
 });

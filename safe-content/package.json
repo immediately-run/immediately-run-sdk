@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/safe-content",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "The immediately.run safe renderer: non-executable MDX/Markdown as data, with no evaluator anywhere in the pipeline (TRUST_MODES_SPEC §5.1). Extracted from @immediately-run/sdk's safeContent tier (PLATFORM_LAYERING_SPEC §4, R3-279); the SDK re-exports it, so no import path changes.",
   "license": "MIT",
   "repository": {
@@ -39,9 +39,10 @@
     "react": "^19.0.0"
   },
   "dependencies": {
-    "@immediately-run/mdx-plugins": "0.5.0"
+    "@immediately-run/mdx-plugins": "0.8.2"
   },
   "devDependencies": {
+    "@immediately-run/transpiler": "0.14.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "esbuild": "^0.27.0",
@@ -49,6 +50,7 @@
     "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-gfm": "^3.1.0",
     "mdast-util-mdx-jsx": "^3.2.0",
+    "mdast-util-to-hast": "^13.2.2",
     "micromark-extension-gfm": "^3.0.0",
     "micromark-extension-mdx-jsx": "^3.0.2",
     "react": "^19.1.0",

@@ -32,6 +32,7 @@
 // value import here would put a bare `@immediately-run/mdx-plugins` specifier in the dist
 // the sandbox resolver can't resolve on-host. `import type` is fully erased at build.
 import type { HeadingAnchorOptions } from '@immediately-run/mdx-plugins';
+import { dropRawHtml, splitFrontmatter } from './markdownTree';
 
 // A minimal structural mdast shape — we deliberately avoid a type dependency on the
 // ESM-only `mdast`/`unist` packages (which would break the CJS build's type surface).
@@ -47,6 +48,12 @@ export interface SafeMdastNode {
   lang?: string | null;
   children?: SafeMdastNode[];
   attributes?: SafeMdxAttribute[];
+  /** On an `element` node, which only Markdown mode makes: its HTML tag. */
+  tagName?: string;
+  /** On an `element` node: its attributes, as hast names them. */
+  properties?: Record<string, unknown>;
+  /** On the root of a tree that was parsed in Markdown mode. */
+  format?: 'md';
   [key: string]: unknown;
 }
 
@@ -68,6 +75,7 @@ type Deps = {
   mdxJsxFromMarkdown: () => unknown;
   gfm: () => unknown;
   gfmFromMarkdown: () => unknown;
+  toHast: (tree: SafeMdastNode, options: { allowDangerousHtml: boolean; passThrough: string[] }) => SafeMdastNode;
   // The three shared kernel remark plugins, also inlined into `./mdastDeps` (see there).
   remarkAdmonitions: () => MdastMutator;
   remarkWikiLinks: () => MdastMutator;
@@ -89,6 +97,7 @@ function loadDeps(): Promise<Deps> {
         mdxJsxFromMarkdown: d.mdxJsxFromMarkdown,
         gfm: d.gfm,
         gfmFromMarkdown: d.gfmFromMarkdown,
+        toHast: d.toHast,
         remarkAdmonitions: d.remarkAdmonitions,
         remarkWikiLinks: d.remarkWikiLinks,
         remarkHeadingAnchors: d.remarkHeadingAnchors,
@@ -99,10 +108,21 @@ function loadDeps(): Promise<Deps> {
 }
 
 export interface ParseSafeMdastOptions {
+  /**
+   * Which language the source is in. Default `'mdx'`: JSX tags are read as elements, and a
+   * tag that is not closed, an HTML comment or an `<https://…>` autolink is a parse error.
+   *
+   * `'md'` is Markdown mode (R3-1417), for a file that the platform would compile as `.md`.
+   * It renders as the compiled page does: the frontmatter is taken off, raw HTML tags and
+   * comments are dropped (the text between tags stays), and `<Component/>` is raw HTML too.
+   * The tree then holds the HTML elements of the page (`type: 'element'`) in place of
+   * Markdown nodes. Frontmatter that is not valid YAML rejects, as it fails the compile.
+   */
+  format?: 'mdx' | 'md';
   /** `false` ⇒ headings use plain text-slug ids (the R3-186 base; no `sec-…` section
    *  ids, no `data-slug`) — the `sectionIds:false` frontmatter opt-out, matching the
    *  compiled path. Default (undefined/true) ⇒ section-like headings get `sec-…` ids
-   *  (R3-211). */
+   *  (R3-211). In Markdown mode the page's own `sectionIds: false` counts as well. */
   sectionIds?: boolean;
 }
 
@@ -126,21 +146,34 @@ export async function parseSafeMdast(source: string, options: ParseSafeMdastOpti
     mdxJsxFromMarkdown,
     gfm,
     gfmFromMarkdown,
+    toHast,
     remarkAdmonitions,
     remarkWikiLinks,
     remarkHeadingAnchors,
   } = await loadDeps();
-  const tree = fromMarkdown(source, {
+  const markdown = options.format === 'md';
+  const { data, content } = markdown ? await splitFrontmatter(source) : { data: {}, content: source };
+  const tree = fromMarkdown(content, {
     // `mdxJsx()` WITHOUT an acorn option → JSX tags + literal attrs; expressions are
     // raw strings, never estree. The mdx *expression* extension is intentionally
     // absent, so `{…}` in body text stays literal. GFM for tables/task-lists.
-    extensions: [mdxJsx(), gfm()],
-    mdastExtensions: [mdxJsxFromMarkdown(), gfmFromMarkdown()],
+    extensions: markdown ? [gfm()] : [mdxJsx(), gfm()],
+    mdastExtensions: markdown ? [gfmFromMarkdown()] : [mdxJsxFromMarkdown(), gfmFromMarkdown()],
   });
   // The SHARED kernel remark plugins, in the SAME order as the compiled path's `compile.ts`
   // (admonitions §12 → wiki-links §13 → heading/section anchors §15/R3-211).
   remarkAdmonitions()(tree);
   remarkWikiLinks()(tree);
-  remarkHeadingAnchors({ sectionIds: options.sectionIds !== false })(tree);
-  return tree;
+  remarkHeadingAnchors({ sectionIds: options.sectionIds !== false && data.sectionIds !== false })(tree);
+  if (!markdown) return tree;
+
+  // The same call and the same clean-up as `@mdx-js/mdx` makes for `.md`: raw HTML is kept
+  // as `raw` nodes and then removed, which leaves the same line breaks behind.
+  const page = toHast(tree, {
+    allowDangerousHtml: true,
+    passThrough: ['mdxJsxFlowElement', 'mdxJsxTextElement'],
+  });
+  dropRawHtml(page);
+  page.format = 'md';
+  return page;
 }

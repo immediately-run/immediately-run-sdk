@@ -1,6 +1,6 @@
 # @immediately-run/safe-content
 
-> The immediately.run safe renderer: non-executable MDX/Markdown as data, with no evaluator anywhere in the pipeline (TRUST_MODES_SPEC §5.1). Extracted from @immediately-run/sdk's safeContent tier (PLATFORM_LAYERING_SPEC §4, R3-279); the SDK re-exports it, so no import path changes. (v0.1.3)
+> The immediately.run safe renderer: non-executable MDX/Markdown as data, with no evaluator anywhere in the pipeline (TRUST_MODES_SPEC §5.1). Extracted from @immediately-run/sdk's safeContent tier (PLATFORM_LAYERING_SPEC §4, R3-279); the SDK re-exports it, so no import path changes. (v0.2.0)
 
 The non-executable MDX renderer: untrusted Markdown/MDX-syntax content rendered
 as DATA, with no evaluator anywhere in the pipeline (TRUST_MODES_SPEC §5.1). Every
@@ -21,6 +21,7 @@ Consumed directly, or re-exported byte-compatibly through `@immediately-run/sdk`
 - `SafeMdastNode` (interface)
 - `SafeMdxAttribute` (interface)
 - `WikiLinkToken` (interface)
+- `SafeContentMarkdownComponents` (type) — Host overrides for Markdown elements.
 - `WikiPart` (type)
 - `parseSafeMdast` (function) — Parse untrusted Markdown/MDX-syntax source to an mdast tree with **no evaluator in the pipeline**: JSX-as-data (no acorn), GFM on, the expression extension OFF, no raw-HTML re-parse.
 - `parseWikiInner` (function) — Parse the `[[label|target]]` / `[[target]]` inner text (label first, then target — the §13.1 order), or `null` for an empty target (leave the literal `[[…]]`).

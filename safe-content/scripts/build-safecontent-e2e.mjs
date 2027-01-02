@@ -30,6 +30,9 @@ await build({
     'mdast-util-mdx-jsx',
     'micromark-extension-gfm',
     'mdast-util-gfm',
+    'mdast-util-to-hast',
+    // Brings `yaml`, whose Node build is CommonJS and does not run inside an ESM bundle.
+    '@immediately-run/mdx-plugins/frontmatter',
   ],
   logLevel: 'warning',
 });

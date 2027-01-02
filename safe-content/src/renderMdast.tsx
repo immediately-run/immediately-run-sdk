@@ -1,5 +1,6 @@
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, Fragment, type ComponentType, type JSX, type ReactNode } from 'react';
 import { sanitizeUrl } from './sanitizeUrl';
+import { holdsNoText, htmlProps, htmlTag, type MarkdownTag } from './htmlElement';
 import { splitWikiLinks, type WikiLinkToken } from './wikilink';
 import { resolveLinkTarget } from '@immediately-run/mdx-plugins';
 import type { SafeMdastNode, SafeMdxAttribute } from './parseSafeMdast';
@@ -25,6 +26,9 @@ import type { SafeMdastNode, SafeMdxAttribute } from './parseSafeMdast';
 //    no acorn.)
 //  - **Raw HTML is inert text.** `html` nodes render as their literal string via a
 //    text node — never `dangerouslySetInnerHTML` (no `rehype-raw`).
+//    Markdown mode drops them while parsing instead, as the compiled page does.
+//  - **`element` nodes (Markdown mode) pass two allowlists**, of tags and of attributes
+//    (`htmlElement.ts`), and their URLs pass the sanitizer below.
 //  - **URL-scheme sanitizer** on every `link`/`image` URL (`sanitizeUrl`).
 //  - **Wikilinks resolve in-mount only** via an injected resolver; the renderer never
 //    fetches.
@@ -35,9 +39,18 @@ export interface SafeContentComponents {
   [tag: string]: React.ComponentType<Record<string, string>>;
 }
 
+/** Host overrides for Markdown elements. The compiler emits `ol.start` as a string. */
+export type SafeContentMarkdownComponents = {
+  [Tag in MarkdownTag]?: ComponentType<
+    Tag extends 'ol' ? Omit<JSX.IntrinsicElements['ol'], 'start'> & { start?: string } : JSX.IntrinsicElements[Tag]
+  >;
+};
+
 export interface RenderMdastOptions {
-  /** The component registry for `<Component/>` syntax. Absent ⇒ all JSX tags inert. */
+  /** Registry for literal JSX and plugin components. Also provides the legacy `a`/`img` overrides. */
   components?: SafeContentComponents;
+  /** Intrinsic tag overrides in Markdown mode. These take precedence over `components.a` and `components.img`. */
+  markdownComponents?: SafeContentMarkdownComponents;
   /**
    * Resolve a wikilink target to an href, **within the granted mount only** — a pure,
    * synchronous, mount-scoped lookup that MUST NOT fetch or reach out of the mount.
@@ -46,6 +59,11 @@ export interface RenderMdastOptions {
    */
   resolveWikiLink?: (target: string) => string | undefined;
 }
+
+type RenderState = RenderMdastOptions & {
+  /** The tree was parsed in Markdown mode. */
+  markdown?: boolean;
+};
 
 /** Extract the literal string props of a JSX element — `mdxJsxAttribute`s whose value
  *  is a plain string. Expression attributes (object value) and spreads are DROPPED. */
@@ -85,13 +103,15 @@ const nextKey = () => `sc-${keyCounter++}`;
  * exactly this reason, and the compiled-MDX path has always honoured that component; the
  * safe path silently ignored it, so one document behaved differently on the two renderers.
  */
-function elementFor(tag: 'a' | 'img', components: RenderMdastOptions['components']): React.ElementType {
-  return (components?.[tag] as React.ElementType) ?? tag;
+function elementFor(tag: 'a' | 'img', opts: RenderState): React.ElementType {
+  return (
+    (opts.markdown ? opts.markdownComponents?.[tag] : undefined) ?? (opts.components?.[tag] as React.ElementType) ?? tag
+  );
 }
 
 /** Render a wikilink token via the in-mount resolver, or inert text when it can't
  *  resolve (never a network call — resolution is the injected mount-scoped callback). */
-function renderWiki(token: WikiLinkToken, opts: RenderMdastOptions): ReactNode {
+function renderWiki(token: WikiLinkToken, opts: RenderState): ReactNode {
   const label = token.label ?? token.target;
   // R3-273: a malformed `$fs:` target (not mount-absolute — catches scheme
   // smuggling) is inert BEFORE the injected resolver ever sees it, so every
@@ -101,15 +121,11 @@ function renderWiki(token: WikiLinkToken, opts: RenderMdastOptions): ReactNode {
   const href = opts.resolveWikiLink?.(token.target);
   const safe = href !== undefined ? sanitizeUrl(href) : undefined;
   if (safe === undefined) return label; // inert text — unresolved or out-of-mount
-  return createElement(
-    elementFor('a', opts.components),
-    { href: safe, 'data-wikilink': token.target, key: nextKey() },
-    label,
-  );
+  return createElement(elementFor('a', opts), { href: safe, 'data-wikilink': token.target, key: nextKey() }, label);
 }
 
 /** Render a `text` node, splitting any `[[…]]` wikilinks out of it. */
-function renderText(value: string, opts: RenderMdastOptions): ReactNode {
+function renderText(value: string, opts: RenderState): ReactNode {
   const parts = splitWikiLinks(value);
   if (!parts) return value;
   return parts.map((p, i) =>
@@ -119,21 +135,48 @@ function renderText(value: string, opts: RenderMdastOptions): ReactNode {
   );
 }
 
-function renderChildren(node: SafeMdastNode, opts: RenderMdastOptions): ReactNode[] {
+function renderChildren(node: SafeMdastNode, opts: RenderState): ReactNode[] {
   return (node.children ?? []).map((c, i) => renderNode(c, opts, i));
+}
+
+/**
+ * Build an `element` node of Markdown mode. The host's component for the tag is used when it
+ * has one, for every tag, because the compiled page does that. An author cannot use this to
+ * reach a component of their choice: the tag is one of a fixed list.
+ */
+function renderElement(node: SafeMdastNode, opts: RenderState, key: string): ReactNode {
+  const tag = htmlTag(node);
+  const children = renderChildren(node, opts);
+  if (!tag) return createElement(Fragment, { key }, ...children);
+  const props = htmlProps(node);
+  // A rejected URL: the link's text or the image's alternative text, as for Markdown nodes.
+  if (tag === 'a' && props.href === undefined) return createElement(Fragment, { key }, ...children);
+  if (tag === 'img' && props.src === undefined) {
+    return createElement(Fragment, { key }, props.alt as string | undefined);
+  }
+  const inner = holdsNoText(tag) ? children.filter((child) => typeof child !== 'string') : children;
+  const Element =
+    tag === 'a' || tag === 'img'
+      ? elementFor(tag, opts)
+      : (opts.markdown ? opts.markdownComponents?.[tag] : undefined) ?? tag;
+  return createElement(Element as React.ElementType, { key, ...props }, ...inner);
 }
 
 // Standard mdast block/inline nodes → a FIXED, safe React element. We control every
 // attribute; author input only reaches text content and (sanitized) URLs.
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
-function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): ReactNode {
+function renderNode(node: SafeMdastNode, opts: RenderState, index = 0): ReactNode {
   const key = `n${index}`;
   switch (node.type) {
     case 'root':
       return createElement(Fragment, { key }, ...renderChildren(node, opts));
     case 'text':
-      return renderText(node.value ?? '', opts);
+      // In Markdown mode the plugin has made every wiki link an element, and text can also be
+      // the content of a code block, where `[[…]]` is not a link.
+      return opts.markdown ? node.value : renderText(node.value ?? '', opts);
+    case 'element':
+      return renderElement(node, opts, key);
     case 'paragraph':
       return createElement('p', { key }, ...renderChildren(node, opts));
     case 'heading': {
@@ -174,7 +217,7 @@ function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): R
       // A rejected scheme → render the link TEXT only (inert), never an <a href>.
       if (href === undefined) return createElement(Fragment, { key }, ...renderChildren(node, opts));
       return createElement(
-        elementFor('a', opts.components),
+        elementFor('a', opts),
         { key, href, title: node.title ?? undefined },
         ...renderChildren(node, opts),
       );
@@ -182,7 +225,7 @@ function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): R
     case 'image': {
       const src = sanitizeUrl(node.url);
       if (src === undefined) return node.alt ? createElement(Fragment, { key }, node.alt) : null;
-      return createElement(elementFor('img', opts.components), {
+      return createElement(elementFor('img', opts), {
         key,
         src,
         alt: node.alt ?? '',
@@ -252,5 +295,5 @@ function renderNode(node: SafeMdastNode, opts: RenderMdastOptions, index = 0): R
  */
 export function renderMdast(tree: SafeMdastNode, options: RenderMdastOptions = {}): ReactNode {
   keyCounter = 0;
-  return renderNode(tree, options);
+  return renderNode(tree, { ...options, markdown: tree.format === 'md' });
 }

@@ -3,7 +3,6 @@
   "safe-content/scripts/check-build-reproducible.mjs:(file)",
   "safe-content/scripts/gen-llms.mjs:(file)",
   "safe-content/scripts/lib/treeCompare.mjs:fileDigest",
-  "safe-content/src/SafeContent.tsx:(file)",
   "safe-content/src/index.ts:(file)",
   "safe-content/src/wikilink.ts:parseWikiInner",
   "safe-content/tsup.config.ts:(file)",

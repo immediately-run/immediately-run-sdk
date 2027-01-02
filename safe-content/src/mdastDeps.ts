@@ -32,6 +32,10 @@ export { mdxJsx } from 'micromark-extension-mdx-jsx';
 export { mdxJsxFromMarkdown } from 'mdast-util-mdx-jsx';
 export { gfm } from 'micromark-extension-gfm';
 export { gfmFromMarkdown } from 'mdast-util-gfm';
+// Markdown mode (R3-1417): the step from Markdown nodes to HTML elements that `@mdx-js/mdx`
+// takes too (through `remark-rehype`), so lists, tables, references and footnotes come out
+// the same. It maps one tree to another and evaluates nothing.
+export { toHast } from 'mdast-util-to-hast';
 
 // The three kernel remark plugins for the MDX safe subset (admonitions §12 / wiki-links
 // §13 / heading+section anchors §15/R3-211). They live in the SHARED `@immediately-run/
